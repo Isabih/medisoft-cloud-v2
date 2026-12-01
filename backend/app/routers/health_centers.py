@@ -347,8 +347,8 @@ def list_health_centers(db: Session = Depends(get_db)):
         c["cloud_size_mb"] = cloud_size
         c["local_table_count"] = local.get("local_table_count")
         c["cloud_table_count"] = cloud.get("cloud_table_count")
-        c["local_rows_count"] = local.get("local_rows_count")
-        c["cloud_rows_count"] = cloud.get("cloud_rows_count")
+        c["local_rows_count"] = None
+        c["cloud_rows_count"] = None
         c["rows_difference"] = integrity.get("rows_difference")
         c["size_difference_mb"] = integrity.get("size_difference_mb")
         c["integrity_status"] = integrity.get("status")
@@ -376,7 +376,7 @@ def list_health_centers(db: Session = Depends(get_db)):
             "seconds_behind": seconds_behind,
             "last_io_error": cloud.get("last_io_error") or local.get("last_io_error") or "",
             "last_sql_error": cloud.get("last_sql_error") or local.get("last_sql_error") or "",
-            "checked_at": cloud.get("checked_at") or cloud.get("collected_at") or local.get("created_at"),
+            "checked_at": (cloud.get("checked_at") or cloud.get("collected_at")).replace(tzinfo=timezone.utc).isoformat() if (cloud.get("checked_at") or cloud.get("collected_at")) else None,
         }
 
         backup = db.execute(text("""
@@ -642,15 +642,15 @@ def replication_history(center_id: str, db: Session = Depends(get_db)):
     rows = db.execute(
         text("""
             SELECT *
-            FROM replication_status
-            WHERE center_id = :center_id
+            FROM cloud_replica_reports
+            WHERE health_center_id = :center_id
             ORDER BY checked_at DESC
             LIMIT 100
         """),
         {"center_id": center_id}
     ).mappings().all()
 
-    return [dict(r) for r in rows]
+    return [{**dict(r), "checked_at": r["checked_at"].replace(tzinfo=timezone.utc).isoformat() if r["checked_at"] else None} for r in rows]
 
 
 @router.get("/{center_id}/backup-history")
