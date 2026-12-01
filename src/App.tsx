@@ -25,7 +25,7 @@ import NotFound from "./pages/NotFound";
 
 const queryClient = createAppQueryClient();
 // Vite serves local development at /; deployed Medisoft remains under /v3.
-const routerBasename = import.meta.env.DEV ? "/" : "/v3";
+const routerBasename = import.meta.env.VITE_ROUTER_BASENAME || "/";
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
