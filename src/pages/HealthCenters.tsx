@@ -39,7 +39,8 @@ import {
 import { toast } from "sonner";
 import { exportHealthCentersCSV, exportHealthCentersExcel } from "@/lib/export-utils";
 
-const InternetBadge = ({ status }: { status: "online" | "offline" }) => {
+const InternetBadge = ({ status }: { status: string }) => {
+  if (status !== "online" && status !== "offline") return <span className="text-xs text-muted-foreground">Unverified</span>;
   if (status === "online") {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-semibold text-success">
@@ -318,8 +319,8 @@ const HealthCentersPage = () => {
                         <InternetBadge status={c.internet_status} />
                       </td>
                       <td className="p-3">
-                        <span className={`inline-flex items-center gap-1 text-xs font-semibold ${mysqlOk ? "text-success" : "text-destructive"}`}>
-                          <Database className="h-3 w-3" /> {mysqlOk ? "Online" : "Offline"}
+                        <span className={`inline-flex items-center gap-1 text-xs font-semibold ${mysqlOk ? "text-success" : c.mysql_status === "offline" ? "text-destructive" : "text-muted-foreground"}`}>
+                          <Database className="h-3 w-3" /> {mysqlOk ? "Online" : c.mysql_status === "offline" ? "Offline" : "Unknown"}
                         </span>
                       </td>
                       <td className="p-3">
