@@ -30,6 +30,14 @@ def install_guard(app):
             return JSONResponse({"detail": "Authentication required"}, status_code=401)
         except Exception:
             return JSONResponse({"detail": "Authentication unavailable"}, status_code=503)
+        registration_routes = {
+            ("GET", prefix + "/databases/available"),
+            ("POST", prefix + "/health-centers/validate-db"),
+            ("POST", prefix + "/health-centers"),
+        }
+        if (request.method, path) in registration_routes:
+            return await call_next(request)
+
         # Explicit read-only dashboard surface; all other operations stay disabled.
         allowed = ("alerts/active", "health-centers", "monitored-databases", "dashboard", "operations", "cloud/status", "backups", "timeline", "drift/reports", "system/health-check")
         if request.method == "GET" and any(path == prefix + "/" + p or path.startswith(prefix + "/" + p + "/") for p in allowed):
