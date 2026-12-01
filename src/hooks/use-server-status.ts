@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 
-const DEFAULT_API_BASE_URL = "http://100.115.244.88/api/v1";
+const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
 export function useServerStatus(pollInterval = 60000) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
