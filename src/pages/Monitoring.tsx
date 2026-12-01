@@ -88,13 +88,13 @@ const formatMb = (value: unknown, fallback = "—") => {
 const formatDateTime = (value?: string | null, fallback = "—") => {
   if (!value) return fallback;
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? fallback : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? fallback : d.toLocaleString("en-GB", {timeZone:"Africa/Kigali"});
 };
 
 const formatTimeOnly = (value?: string | null, fallback = "—") => {
   if (!value) return fallback;
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? fallback : d.toLocaleTimeString();
+  return Number.isNaN(d.getTime()) ? fallback : d.toLocaleTimeString("en-GB", {timeZone:"Africa/Kigali"});
 };
 
 const formatLastSeen = (value?: string | null, fallback = "—") => {
@@ -593,14 +593,14 @@ const MonitoringPage = () => {
                         <div>
                           <p className="text-xs text-muted-foreground">Success Rate</p>
                           <p className="mt-1 text-sm font-semibold text-card-foreground">
-                            {safeNumber(centerDetail.success_rate, 0)}%
+                            {centerDetail.success_rate == null ? "—" : `${centerDetail.success_rate}%`}
                           </p>
                         </div>
 
                         <div>
                           <p className="text-xs text-muted-foreground">Risk Score</p>
                           <p className="mt-1 text-sm font-semibold text-card-foreground">
-                            {safeNumber(centerDetail.risk_score, 0)}%
+                            {centerDetail.risk_score == null ? "—" : `${centerDetail.risk_score}%`}
                           </p>
                         </div>
                       </div>
@@ -689,7 +689,9 @@ const MonitoringPage = () => {
                               {centerDetail.replication.io_running === "Yes" &&
                               centerDetail.replication.sql_running === "Yes" &&
                               (centerDetail.replication.seconds_behind ?? 999) <= 5
-                                ? "✅ FULL SYNC — Replication is healthy"
+                                ? "✅ Threads running — measured lag within 5 seconds"
+                                 : centerDetail.replication.io_running === "Yes" && centerDetail.replication.sql_running === "Yes" && centerDetail.replication.seconds_behind == null
+                                 ? "Threads running — replication lag not verified"
                                 : centerDetail.replication.io_running === "Yes" ||
                                   centerDetail.replication.sql_running === "Yes"
                                 ? "⚠️ PARTIAL SYNC — Replication has issues"
