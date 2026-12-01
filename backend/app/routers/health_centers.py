@@ -671,18 +671,14 @@ def backup_history(center_id: str, db: Session = Depends(get_db)):
 
 @router.get("/{center_id}/metrics-history")
 def metrics_history(center_id: str, db: Session = Depends(get_db)):
-    rows = db.execute(
-        text("""
-            SELECT *
-            FROM database_metrics
-            WHERE center_id = :center_id
-            ORDER BY date DESC
-            LIMIT 100
-        """),
-        {"center_id": center_id}
-    ).mappings().all()
-
-    return [dict(r) for r in rows]
+    rows = db.execute(text("""
+        SELECT r.created_at AS timestamp, r.cpu_usage, r.ram_usage, r.disk_usage
+        FROM source_agent_reports r
+        JOIN health_centers h ON h.foss_id=r.foss_id AND h.database_name=r.db_name
+        WHERE h.id=:center_id
+        ORDER BY r.id DESC LIMIT 100
+    """), {"center_id": center_id}).mappings().all()
+    return [{**dict(r), "timestamp": r["timestamp"].replace(tzinfo=timezone.utc).isoformat()} for r in reversed(rows)]
 
 
 @router.get("/{center_id}/timeline")
