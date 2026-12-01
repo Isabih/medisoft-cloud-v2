@@ -68,6 +68,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from app.core.dashboard_auth import install_guard
+install_guard(app)
+
 if settings.auto_create_tables and settings.allow_runtime_schema_migrations:
     Base.metadata.create_all(bind=engine)
 elif settings.auto_create_tables:
@@ -98,7 +101,7 @@ app.include_router(reports_live_v4_override.router, prefix=settings.api_v1_prefi
 app.include_router(reports.router, prefix=settings.api_v1_prefix)
 app.include_router(settings_router.router, prefix=settings.api_v1_prefix)
 app.include_router(sync.router, prefix=settings.api_v1_prefix)
-app.include_router(websocket.router)
+# WebSocket disabled until authenticated handshake is implemented.
 app.include_router(databases.router, prefix=settings.api_v1_prefix)
 app.include_router(replication_guardian.router, prefix=settings.api_v1_prefix)
 app.include_router(local_status.router, prefix=settings.api_v1_prefix)
