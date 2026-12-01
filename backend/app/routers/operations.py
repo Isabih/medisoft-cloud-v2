@@ -17,23 +17,23 @@ def operations_summary(db: Session = Depends(get_db)):
     total = scalar("SELECT COUNT(*) FROM health_centers")
     online = scalar(
         "SELECT COUNT(*) FROM health_centers "
-        "WHERE status='online' OR (internet_status='online' AND mysql_status='online')"
+        "WHERE last_seen >= UTC_TIMESTAMP() - INTERVAL 3 MINUTE AND mysql_status='online'"
     )
-    offline = max(total - online, 0)
+    offline = scalar("SELECT COUNT(*) FROM health_centers WHERE last_seen >= UTC_TIMESTAMP() - INTERVAL 3 MINUTE AND mysql_status='offline'")
 
     # Replication threads (latest snapshot per center)
     repl_rows = db.execute(text(
         """
         SELECT
-            (SELECT rs.io_running FROM replication_status rs
-                WHERE rs.center_id = hc.id
-                ORDER BY rs.checked_at DESC LIMIT 1) AS io_running,
-            (SELECT rs.sql_running FROM replication_status rs
-                WHERE rs.center_id = hc.id
-                ORDER BY rs.checked_at DESC LIMIT 1) AS sql_running,
-            (SELECT rs.seconds_behind FROM replication_status rs
-                WHERE rs.center_id = hc.id
-                ORDER BY rs.checked_at DESC LIMIT 1) AS seconds_behind
+            (SELECT rs.io_running FROM cloud_replica_reports rs
+                WHERE rs.health_center_id = hc.id
+                AND rs.checked_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND ORDER BY rs.checked_at DESC, rs.id DESC LIMIT 1) AS io_running,
+            (SELECT rs.sql_running FROM cloud_replica_reports rs
+                WHERE rs.health_center_id = hc.id
+                AND rs.checked_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND ORDER BY rs.checked_at DESC, rs.id DESC LIMIT 1) AS sql_running,
+            (SELECT rs.seconds_behind FROM cloud_replica_reports rs
+                WHERE rs.health_center_id = hc.id
+                AND rs.checked_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND ORDER BY rs.checked_at DESC, rs.id DESC LIMIT 1) AS seconds_behind
         FROM health_centers hc
         """
     )).mappings().all()
@@ -43,11 +43,11 @@ def operations_summary(db: Session = Depends(get_db)):
 
     io_running = sum(1 for r in repl_rows if is_up(r["io_running"]))
     sql_running = sum(1 for r in repl_rows if is_up(r["sql_running"]))
-    io_failed = max(total - io_running, 0)
-    sql_failed = max(total - sql_running, 0)
+    io_failed = sum(str(r['io_running']).upper() in ('NO','OFF','CONNECTING') for r in repl_rows)
+    sql_failed = sum(str(r['sql_running']).upper() in ('NO','OFF') for r in repl_rows)
 
     lags = [int(r["seconds_behind"]) for r in repl_rows if r["seconds_behind"] is not None]
-    avg_lag = round(sum(lags) / len(lags), 1) if lags else 0
+    avg_lag = round(sum(lags) / len(lags), 1) if lags else None
 
     alerts_today = scalar(
         "SELECT COUNT(*) FROM alerts WHERE DATE(created_at)=CURRENT_DATE"
@@ -61,6 +61,9 @@ def operations_summary(db: Session = Depends(get_db)):
         "total_centers": total,
         "online": online,
         "offline": offline,
+        "unknown": total - online - offline,
+        "io_unknown": total - io_running - io_failed,
+        "sql_unknown": total - sql_running - sql_failed,
         "sql_running": sql_running,
         "sql_failed": sql_failed,
         "io_running": io_running,
@@ -82,12 +85,12 @@ def operations_map(db: Session = Depends(get_db)):
                hc.internet_status, hc.mysql_status,
                hc.cpu_usage, hc.ram_usage, hc.disk_usage,
                hc.last_seen, hc.health_score,
-               (SELECT rs.io_running  FROM replication_status rs
-                    WHERE rs.center_id=hc.id ORDER BY rs.checked_at DESC LIMIT 1) AS io_running,
-               (SELECT rs.sql_running FROM replication_status rs
-                    WHERE rs.center_id=hc.id ORDER BY rs.checked_at DESC LIMIT 1) AS sql_running,
-               (SELECT rs.seconds_behind FROM replication_status rs
-                    WHERE rs.center_id=hc.id ORDER BY rs.checked_at DESC LIMIT 1) AS seconds_behind
+               (SELECT rs.io_running  FROM cloud_replica_reports rs
+                    WHERE rs.health_center_id=hc.id AND rs.checked_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND ORDER BY rs.checked_at DESC, rs.id DESC LIMIT 1) AS io_running,
+               (SELECT rs.sql_running FROM cloud_replica_reports rs
+                    WHERE rs.health_center_id=hc.id AND rs.checked_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND ORDER BY rs.checked_at DESC, rs.id DESC LIMIT 1) AS sql_running,
+               (SELECT rs.seconds_behind FROM cloud_replica_reports rs
+                    WHERE rs.health_center_id=hc.id AND rs.checked_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND ORDER BY rs.checked_at DESC, rs.id DESC LIMIT 1) AS seconds_behind
         FROM health_centers hc
         """
     )).mappings().all()
