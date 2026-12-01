@@ -31,7 +31,7 @@ def centers_live(db: Session = Depends(get_db)):
 
         local = db.execute(text("""
             SELECT *,
-                   TIMESTAMPDIFF(MINUTE, COALESCE(created_at, sent_at), NOW()) AS heartbeat_age_minutes
+                   TIMESTAMPDIFF(MINUTE, COALESCE(created_at, sent_at), UTC_TIMESTAMP()) AS heartbeat_age_minutes
             FROM source_agent_reports
             WHERE foss_id=:foss_id
             ORDER BY id DESC
@@ -40,7 +40,7 @@ def centers_live(db: Session = Depends(get_db)):
 
         cloud = db.execute(text("""
             SELECT *,
-                   TIMESTAMPDIFF(MINUTE, COALESCE(created_at, checked_at, collected_at), NOW()) AS cloud_age_minutes
+                   TIMESTAMPDIFF(MINUTE, COALESCE(created_at, checked_at, collected_at), UTC_TIMESTAMP()) AS cloud_age_minutes
             FROM cloud_replica_reports
             WHERE foss_id=:foss_id
             ORDER BY id DESC
@@ -70,17 +70,17 @@ def centers_live(db: Session = Depends(get_db)):
         integ = dict(integ or {})
 
         heartbeat_age = local.get("heartbeat_age_minutes")
-        heartbeat_ok = heartbeat_age is not None and int(heartbeat_age) <= 10
+        heartbeat_ok = heartbeat_age is not None and 0 <= int(heartbeat_age) < 3
 
         cloud_age = cloud.get("cloud_age_minutes")
-        cloud_fresh = cloud_age is not None and 0 <= int(cloud_age) <= 10
+        cloud_fresh = cloud_age is not None and 0 <= int(cloud_age) < 2
         mysql_ok = heartbeat_ok and good(local.get("mysql_status"))
         internet_ok = heartbeat_ok and good(local.get("internet_status"))
         # Cloud replica state is authoritative; never infer it from a source agent.
         io_ok = cloud_fresh and good(cloud.get("io_running"))
         sql_ok = cloud_fresh and good(cloud.get("sql_running"))
-        io_state = ("Yes" if io_ok else "No") if cloud_fresh and cloud.get("io_running") is not None else "Unknown"
-        sql_state = ("Yes" if sql_ok else "No") if cloud_fresh and cloud.get("sql_running") is not None else "Unknown"
+        io_state = cloud.get("io_running") if cloud_fresh and cloud.get("io_running") is not None else "Unknown"
+        sql_state = cloud.get("sql_running") if cloud_fresh and cloud.get("sql_running") is not None else "Unknown"
 
         rows_count = int(local.get("local_rows_count") or integ.get("local_rows_count") or 0)
         table_count = int(local.get("local_table_count") or integ.get("local_table_count") or 0)
@@ -112,7 +112,7 @@ def centers_live(db: Session = Depends(get_db)):
             drift_reason = "Database integrity mismatch detected"
 
         replication_ok = io_ok and sql_ok
-        online = heartbeat_ok and mysql_ok and internet_ok
+        online = heartbeat_ok and mysql_ok
 
         if online and replication_ok and cloud_fresh:
             status = "online"
@@ -197,12 +197,12 @@ def centers_live(db: Session = Depends(get_db)):
                 "incident_opened_at": str(incident["opened_at"]) if incident["opened_at"] else None,
                 "recovery_emailed_at": str(incident["recovery_emailed_at"]) if incident["recovery_emailed_at"] else None,
             } if incident else None),
-            "internet_status": ("online" if internet_ok else "offline") if heartbeat_ok and local.get("internet_status") is not None else "unknown",
+            "internet_status": "unknown",
             "mysql_status": ("online" if mysql_ok else "offline") if heartbeat_ok and local.get("mysql_status") is not None else "unknown",
 
-            "backend_connection": "online" if heartbeat_ok else "failed",
-            "cloud_connection": "online" if heartbeat_ok else "failed",
-            "agent_connection": "online" if heartbeat_ok else "failed",
+            "backend_connection": "online" if heartbeat_ok else "unknown",
+            "cloud_connection": "online" if heartbeat_ok else "unknown",
+            "agent_connection": "online" if heartbeat_ok else "unknown",
             "local_server_reachable": heartbeat_ok,
 
             "heartbeat": "ok" if heartbeat_ok else "down",
@@ -233,24 +233,24 @@ def centers_live(db: Session = Depends(get_db)):
             "local_rows_count": rows_count,
             "local_table_count": table_count,
 
-            "db_health": db_health,
-            "db_health_score": db_health,
-            "db_health_percent": db_health,
-            "integrity_score": db_health,
+            "db_health": None,
+            "db_health_score": None,
+            "db_health_percent": None,
+            "integrity_score": None,
 
             "rows_difference": row_diff,
             "size_difference_mb": size_diff,
-            "drift_reason": drift_reason,
-            "drift_summary": drift_reason,
+            "drift_reason": "Orders comparison not verified",
+            "drift_summary": "Orders comparison not verified",
 
-            "orders_today": 0,
+            "orders_today": None,
             "success_rate": success_rate,
             "risk_score": risk_score,
             "health_score": health_score,
 
             "cloud_report_fresh": cloud_fresh,
             "cloud_report_age_minutes": int(cloud_age) if cloud_age is not None else None,
-            "last_seen": str(last_seen) if last_seen else None,
+            "last_seen": last_seen.replace(tzinfo=timezone.utc).isoformat() if last_seen else None,
             "last_data_timestamp": str(last_seen) if last_seen else None,
             "last_updated": str(cloud.get("created_at") or cloud.get("checked_at") or last_seen) if (cloud.get("created_at") or cloud.get("checked_at") or last_seen) else None,
 
