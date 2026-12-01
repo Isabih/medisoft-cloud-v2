@@ -1,0 +1,37 @@
+"""Fail-closed development dashboard authentication."""
+from datetime import datetime, timedelta, timezone
+from jose import jwt, JWTError
+from sqlalchemy import text
+from starlette.responses import JSONResponse
+from app.core.config import settings
+from app.core.database import SessionLocal
+
+def issue_token(user_id):
+    now = datetime.now(timezone.utc)
+    return jwt.encode({"sub": str(user_id), "iat": now, "exp": now + timedelta(minutes=30), "aud": "medisoft-dashboard"}, settings.secret_key, algorithm="HS256")
+
+def install_guard(app):
+    @app.middleware("http")
+    async def guard(request, call_next):
+        path = request.url.path
+        prefix = settings.api_v1_prefix
+        if (request.method, path) in {("GET", "/health"), ("GET", prefix + "/health"), ("POST", prefix + "/auth/login")}:
+            return await call_next(request)
+        header = request.headers.get("authorization", "")
+        try:
+            if not header.startswith("Bearer ") or len(settings.secret_key) < 32:
+                raise ValueError()
+            claims = jwt.decode(header[7:], settings.secret_key, algorithms=["HS256"], audience="medisoft-dashboard", options={"require_exp": True, "require_sub": True})
+            with SessionLocal() as db:
+                role = db.execute(text("SELECT role FROM users WHERE id=:id"), {"id": claims["sub"]}).scalar()
+            if role != "admin":
+                raise ValueError()
+        except (JWTError, ValueError):
+            return JSONResponse({"detail": "Authentication required"}, status_code=401)
+        except Exception:
+            return JSONResponse({"detail": "Authentication unavailable"}, status_code=503)
+        # Explicit read-only dashboard surface; all other operations stay disabled.
+        allowed = ("health-centers", "monitored-databases", "dashboard", "operations", "cloud/status", "backups", "timeline", "drift/reports", "system/health-check")
+        if request.method == "GET" and any(path == prefix + "/" + p or path.startswith(prefix + "/" + p + "/") for p in allowed):
+            return await call_next(request)
+        return JSONResponse({"detail": "Operation disabled in development deployment"}, status_code=403)
