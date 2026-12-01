@@ -89,6 +89,9 @@ def api_health():
     return {"status": "ok"}
 
 
+from app.routers.legacy_receiver import router as legacy_router
+app.include_router(legacy_router)
+
 app.include_router(auth.router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_compat_v4.router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_live_final_v4.router, prefix=settings.api_v1_prefix)
