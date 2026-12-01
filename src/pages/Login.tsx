@@ -22,18 +22,11 @@ const LoginPage = () => {
   const [backendReachable, setBackendReachable] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetchSystemHealthCheck()
+    healthCheck()
       .then((res) => {
-        setBackendReachable(true);
-        const checks = res.data?.checks || {};
-        const issues: string[] = [];
-        for (const [name, value] of Object.entries<any>(checks)) {
-          if (value && value.ok === false) {
-            const reason = value.error || value.hint || (value.missing?.length ? `missing: ${value.missing.join(", ")}` : "not configured");
-            issues.push(`${name.replace(/_/g, " ")}: ${reason}`);
-          }
-        }
-        setCriticalIssues(issues);
+        const ok = res.status === 200 && res.data?.status === "ok";
+        setBackendReachable(ok);
+        setCriticalIssues(ok ? [] : ["Public backend health check returned an unexpected response."]);
       })
       .catch(() => {
         setBackendReachable(false);
