@@ -176,6 +176,10 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
   );
 
   const connect = useCallback(() => {
+    if (import.meta.env.VITE_ENABLE_WEBSOCKET !== 'true') {
+      setUsingPolling(true);
+      return;
+    }
     if (
       wsRef.current &&
       (wsRef.current.readyState === WebSocket.OPEN ||
