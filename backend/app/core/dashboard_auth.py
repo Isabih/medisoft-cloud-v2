@@ -17,6 +17,8 @@ def install_guard(app):
         prefix = settings.api_v1_prefix
         if (request.method, path) in {("GET", "/health"), ("GET", prefix + "/health"), ("POST", prefix + "/auth/login")}:
             return await call_next(request)
+        if request.method == "POST" and path == "/internal/legacy-heartbeat":
+            return await call_next(request)  # Dedicated receiver validates proxy secret and facility identity.
         header = request.headers.get("authorization", "")
         try:
             if not header.startswith("Bearer ") or len(settings.secret_key) < 32:
