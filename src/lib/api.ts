@@ -56,6 +56,24 @@ AUTH
 ============================================================
 */
 
+api.interceptors.response.use(response => response, error => {
+  const status = error.response?.status;
+  const url = error.config?.url;
+  if (status === 401 && url !== "/auth/login" && url !== "/auth/forgot-password") {
+    const current = localStorage.getItem("auth_token");
+    const sent = error.config?.headers?.Authorization;
+    if (current && sent === `Bearer ${current}`) {
+      sessionStorage.setItem("medisoft_logout_reason", "Session expired or rejected. Please sign in again.");
+      localStorage.removeItem("auth_token");
+      localStorage.removeItem("auth_user");
+      localStorage.removeItem("medisoft_last_activity");
+      const base = (import.meta.env.VITE_ROUTER_BASENAME || "/").replace(/\/$/, "");
+      window.location.replace(base + "/login");
+    }
+  }
+  return Promise.reject(error);
+});
+
 export const loginUser = (username: string, password: string) =>
   api.post("/auth/login", { username, password });
 
