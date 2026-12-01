@@ -31,7 +31,7 @@ def install_guard(app):
         except Exception:
             return JSONResponse({"detail": "Authentication unavailable"}, status_code=503)
         # Explicit read-only dashboard surface; all other operations stay disabled.
-        allowed = ("health-centers", "monitored-databases", "dashboard", "operations", "cloud/status", "backups", "timeline", "drift/reports", "system/health-check")
+        allowed = ("alerts/active", "health-centers", "monitored-databases", "dashboard", "operations", "cloud/status", "backups", "timeline", "drift/reports", "system/health-check")
         if request.method == "GET" and any(path == prefix + "/" + p or path.startswith(prefix + "/" + p + "/") for p in allowed):
             return await call_next(request)
         return JSONResponse({"detail": "Operation disabled in development deployment"}, status_code=403)
