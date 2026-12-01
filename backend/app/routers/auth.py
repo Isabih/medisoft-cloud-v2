@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from passlib.context import CryptContext
 from app.core.database import get_db
+from app.core.dashboard_auth import issue_token
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -32,7 +33,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     return {
-        "access_token": "dev-token",
+        "access_token": issue_token(user["id"]),
         "token_type": "bearer",
         "user": {
             "id": user["id"],
