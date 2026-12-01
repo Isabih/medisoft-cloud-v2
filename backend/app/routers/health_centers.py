@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timezone
 import uuid
 import pymysql
 
@@ -317,11 +318,15 @@ def list_health_centers(db: Session = Depends(get_db)):
         cloud = dict(cloud) if cloud else {}
         integrity = dict(integrity) if integrity else {}
 
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        fresh = bool(local.get("created_at") and 0 <= (now - local["created_at"]).total_seconds() <= 180)
+        if not cloud.get("checked_at") or not 0 <= (now - cloud["checked_at"]).total_seconds() <= 90:
+            cloud = {}
         # Prefer live agent values, then cloud/integrity values, then registered fallback.
         c["status"] = c.get("status") or "offline"
-        c["internet_status"] = local.get("internet_status") or c.get("internet_status") or "offline"
-        c["mysql_status"] = local.get("mysql_status") or c.get("mysql_status") or "offline"
-        c["cloud_connection"] = local.get("cloud_connection") or c.get("cloud_connection") or "failed"
+        c["internet_status"] = "unknown"
+        c["mysql_status"] = local.get("mysql_status", "unknown") if fresh else "unknown"
+        c["cloud_connection"] = "online" if fresh else "unknown"
 
         live_seen = local.get("created_at") or local.get("sent_at")
         c["last_seen"] = live_seen or c.get("last_seen")
@@ -353,9 +358,9 @@ def list_health_centers(db: Session = Depends(get_db)):
         c["head_of_hc"] = c.get("phone_contact_1") or "Head of HC"
         c["head_phone"] = c.get("phone_number_1")
 
-        replica_io = cloud.get("io_running") or local.get("io_running")
-        replica_sql = cloud.get("sql_running") or local.get("sql_running")
-        seconds_behind = cloud.get("seconds_behind") if cloud.get("seconds_behind") is not None else local.get("seconds_behind")
+        replica_io = cloud.get("io_running") or "Unknown"
+        replica_sql = cloud.get("sql_running") or "Unknown"
+        seconds_behind = cloud.get("seconds_behind")
 
         c["replica_io"] = replica_io
         c["replica_sql"] = replica_sql
@@ -393,16 +398,19 @@ def list_health_centers(db: Session = Depends(get_db)):
         c["unresolved_alerts"] = int(unresolved or 0)
 
         # Derive overall status from live checks.
-        if c["mysql_status"] == "online" and c["internet_status"] == "online" and c["replication_io_running"] and c["replication_sql_running"]:
+        if fresh and c["mysql_status"] == "online" and c["replication_io_running"] and c["replication_sql_running"]:
             c["status"] = "online"
-            c["health_score"] = c.get("health_score") or 95
+            c["health_score"] = None
         elif c["mysql_status"] == "online" or c["internet_status"] == "online" or c["replication_io_running"] or c["replication_sql_running"]:
             c["status"] = "partial"
-            c["health_score"] = c.get("health_score") or 70
+            c["health_score"] = None
         else:
-            c["status"] = "offline"
-            c["health_score"] = c.get("health_score") or 0
+            c["status"] = "offline" if fresh and c["mysql_status"] == "offline" else "unknown"
+            c["health_score"] = None
 
+        for key in ("last_seen", "last_sync", "last_updated", "agent_last_report"):
+            if isinstance(c.get(key), datetime):
+                c[key] = c[key].replace(tzinfo=timezone.utc).isoformat()
         results.append(c)
 
     return results
