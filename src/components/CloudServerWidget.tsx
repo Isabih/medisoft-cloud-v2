@@ -97,7 +97,7 @@ const StatusPill = ({
   label: string;
   value: string;
 }) => {
-  const v = value.toLowerCase();
+  const v = String(value ?? "unknown").toLowerCase();
   const isGood = v === "online" || v === "healthy" || v === "connected";
   const isWarn = v === "warning" || v === "degraded" || v === "partial";
 
