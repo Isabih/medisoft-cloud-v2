@@ -21,8 +21,9 @@ export function DatabaseIntegrityPanel() {
     refetchInterval: 60000,
   });
   const centers = Array.isArray(liveCenters) ? liveCenters : [];
-  const score = Number(data?.average_data_health_score ?? 0);
-  const status = score >= 90 ? "Healthy" : score >= 70 ? "Minor Drift" : score >= 40 ? "Major Drift" : "Critical Drift";
+  const verified = false; // Legacy aggregate scores are not checkpointed orders comparisons.
+  const score = 0;
+  const status = !verified ? "Not verified" : score >= 90 ? "Healthy" : score >= 70 ? "Minor Drift" : score >= 40 ? "Major Drift" : "Critical Drift";
 
   return (
     <Card className="rounded-2xl shadow-sm">
@@ -35,20 +36,20 @@ export function DatabaseIntegrityPanel() {
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-2xl font-bold">{score.toFixed(1)}%</p>
+            <p className="text-2xl font-bold">{verified ? `${score.toFixed(1)}%` : "—"}</p>
             <p className="text-xs text-muted-foreground">Local vs cloud data match score</p>
           </div>
-          <Badge variant={score >= 90 ? "secondary" : "destructive"} className="gap-1">
+          <Badge variant={!verified || score >= 90 ? "secondary" : "destructive"} className="gap-1">
             {score >= 90 ? <ShieldCheck className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
             {status}
           </Badge>
         </div>
-        <Progress value={score} className="h-2" />
+        {verified && <Progress value={score} className="h-2" />}
         <div className="grid grid-cols-2 gap-2 text-xs">
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Databases</p><p className="font-bold">{data?.total_databases ?? 0}</p></div>
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Drifting</p><p className="font-bold text-warning">{data?.drifting ?? 0}</p></div>
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Healthy</p><p className="font-bold text-success">{data?.healthy ?? 0}</p></div>
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Critical</p><p className="font-bold text-destructive">{data?.critical_drift ?? 0}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Databases</p><p className="font-bold">{data?.total_databases ?? "—"}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Drifting</p><p className="font-bold text-warning">{data?.drifting ?? "—"}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Healthy</p><p className="font-bold text-success">{data?.healthy ?? "—"}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Critical</p><p className="font-bold text-destructive">{data?.critical_drift ?? "—"}</p></div>
         </div>
         <div className="border-t pt-3 space-y-3">
           <p className="font-semibold text-sm">Orders-only verification & server clocks</p>
