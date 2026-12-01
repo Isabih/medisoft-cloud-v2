@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Lock, User, LogIn, CheckCircle2, Database, Shield, BarChart3, Cloud, Loader2, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
-import { fetchSystemHealthCheck } from "@/lib/api";
+import { healthCheck } from "@/lib/api";
 import mohLogo from "@/assets/moh-logo.png";
 import medisoftLogo from "@/assets/medisoft-logo.png";
 import dynasoftLogo from "@/assets/dynasoft-logo.jpg";
@@ -13,6 +13,8 @@ import dynasoftLogo from "@/assets/dynasoft-logo.jpg";
 const LoginPage = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const [logoutReason] = useState(() => sessionStorage.getItem("medisoft_logout_reason"));
+  useEffect(() => { sessionStorage.removeItem("medisoft_logout_reason"); }, []);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -119,6 +121,7 @@ const LoginPage = () => {
 
           <h2 className="text-lg font-bold text-gray-800 mb-6">Login to Your Account</h2>
 
+          {logoutReason && <div role="alert" className="w-full max-w-xs mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{logoutReason}. Please sign in again.</div>}
           {criticalIssues.length > 0 && (
             <div className="w-full max-w-xs mb-4 rounded-md border border-red-300 bg-red-50 p-3">
               <div className="flex items-center gap-2 text-red-700 font-semibold text-xs mb-1">
