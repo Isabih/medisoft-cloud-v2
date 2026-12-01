@@ -418,65 +418,12 @@ def list_health_centers(db: Session = Depends(get_db)):
 
 @router.get("/{center_id}")
 def get_health_center(center_id: str, db: Session = Depends(get_db)):
-    row = db.execute(
-        text("SELECT * FROM health_centers WHERE id = :id"),
-        {"id": center_id}
-    ).mappings().first()
-
-    if not row:
-        raise HTTPException(status_code=404, detail="Health center not found")
-
-    replication = db.execute(text("""
-        SELECT channel_name, source_host, io_running, sql_running, seconds_behind,
-               last_io_error, last_sql_error, checked_at
-        FROM replication_status
-        WHERE center_id = :id
-        ORDER BY checked_at DESC
-        LIMIT 1
-    """), {"id": center_id}).mappings().first()
-
-    comparison = db.execute(text("""
-        SELECT compare_status AS status,
-               local_latest_time,
-               cloud_latest_time,
-               local_row_count,
-               cloud_row_count,
-               comparison_message AS message,
-               sync_freshness_minutes
-        FROM local_status_reports
-        WHERE center_id = :id
-        ORDER BY reported_at DESC
-        LIMIT 1
-    """), {"id": center_id}).mappings().first()
-
-    resources = {
-        "cpu_usage": row.get("cpu_usage") or 0,
-        "ram_usage": row.get("ram_usage") or 0,
-        "disk_usage": row.get("disk_usage") or 0,
-    }
-
-    response = dict(row)
-    response["replication"] = dict(replication) if replication else {
-        "channel_name": row.get("replication_channel"),
-        "source_host": row.get("source_host"),
-        "io_running": False,
-        "sql_running": False,
-        "seconds_behind": None,
-        "last_io_error": "",
-        "last_sql_error": "",
-        "guardian_status": "unknown",
-        "emergency": False,
-    }
-    response["resources"] = resources
-    response["comparison"] = dict(comparison) if comparison else {
-        "status": "unknown",
-        "local_latest_time": None,
-        "cloud_latest_time": row.get("last_data_timestamp"),
-        "local_row_count": 0,
-        "cloud_row_count": 0,
-        "message": "No local status reports yet",
-    }
-    return response
+    for center in list_health_centers(db):
+        if center["id"] == center_id:
+            center["resources"] = {k: center.get(k) for k in ("cpu_usage", "ram_usage", "disk_usage")}
+            center["comparison"] = {"status": "unknown", "message": "Orders comparison not verified"}
+            return center
+    raise HTTPException(404, "Health center not found")
 
 
 @router.post("/validate-db")
