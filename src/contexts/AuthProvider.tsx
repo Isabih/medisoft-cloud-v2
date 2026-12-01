@@ -1,6 +1,6 @@
 import { createContext, useState, ReactNode } from "react";
 import { loginUser } from "@/lib/api";
-import { DEV_TOKEN, DEV_USER, isDevCredentials } from "@/lib/auth-config";
+
 
 export interface AuthUser {
   id: string;
@@ -25,7 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const [token, setToken] = useState<string | null>(() =>
-    localStorage.getItem("auth_token")
+    localStorage.getItem("auth_token") === "dev-token" ? null : localStorage.getItem("auth_token")
   );
 
   const persist = (accessToken: string, userData: AuthUser) => {
@@ -36,13 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const login = async (username: string, password: string) => {
-    // 1. Dev bypass (works even if backend is unreachable)
-    if (isDevCredentials(username, password)) {
-      persist(DEV_TOKEN, DEV_USER);
-      return;
-    }
-
-    // 2. Real backend login
+    // Real backend login only
     try {
       const res = await loginUser(username, password);
       const { access_token, user: userData } = res.data;
