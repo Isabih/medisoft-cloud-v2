@@ -709,35 +709,18 @@ def heartbeat_timeline(center_id: str, hours: int = 24, db: Session = Depends(ge
 
     foss_id = hc["foss_id"]
 
-    try:
-        buckets = db.execute(
-            text("""
-                SELECT
-                    DATE_FORMAT(received_at, '%Y-%m-%d %H:00:00') AS bucket,
-                    COUNT(*) AS total,
-                    SUM(CASE WHEN LOWER(COALESCE(io_running,'')) IN ('yes','on')
-                              AND LOWER(COALESCE(sql_running,'')) IN ('yes','on')
-                              AND LOWER(COALESCE(mysql_status,'online')) = 'online'
-                             THEN 1 ELSE 0 END) AS success,
-                    SUM(CASE WHEN (LOWER(COALESCE(io_running,'')) IN ('yes','on'))
-                              <> (LOWER(COALESCE(sql_running,'')) IN ('yes','on'))
-                             THEN 1 ELSE 0 END) AS partial,
-                    SUM(CASE WHEN LOWER(COALESCE(io_running,'')) NOT IN ('yes','on')
-                              AND LOWER(COALESCE(sql_running,'')) NOT IN ('yes','on')
-                             THEN 1 ELSE 0 END) AS failure,
-                    AVG(cpu_usage) AS avg_cpu,
-                    AVG(ram_usage) AS avg_ram
-                FROM source_reports
-                WHERE foss_id = :fid
-                  AND received_at >= DATE_SUB(NOW(), INTERVAL :hrs HOUR)
-                GROUP BY bucket
-                ORDER BY bucket
-            """),
-            {"fid": foss_id, "hrs": hours},
-        ).mappings().all()
-        buckets = [dict(r) for r in buckets]
-    except Exception:
-        buckets = []
+    buckets = db.execute(text("""
+        SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00') AS bucket,
+               COUNT(*) AS total,
+               SUM(mysql_status='online') AS success,
+               SUM(mysql_status NOT IN ('online','offline')) AS partial,
+               SUM(mysql_status='offline') AS failure,
+               AVG(cpu_usage) AS avg_cpu, AVG(ram_usage) AS avg_ram
+        FROM source_agent_reports WHERE foss_id=:fid
+        AND created_at >= UTC_TIMESTAMP() - INTERVAL :hrs HOUR
+        GROUP BY bucket ORDER BY bucket
+    """), {"fid":foss_id,"hrs":hours}).mappings().all()
+    buckets = [{**dict(r), "bucket":r["bucket"].replace(" ","T")+"Z"} for r in buckets]
 
     sms_markers = []
     try:
