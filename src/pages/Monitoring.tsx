@@ -73,12 +73,14 @@ const safeNumber = (value: unknown, fallback = 0) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
-const formatInteger = (value: unknown, fallback = "0") => {
+const formatInteger = (value: unknown, fallback = "—") => {
+  if (value == null) return fallback;
   const num = Number(value);
   return Number.isFinite(num) ? num.toLocaleString() : fallback;
 };
 
 const formatMb = (value: unknown, fallback = "—") => {
+  if (value == null) return fallback;
   const num = Number(value);
   return Number.isFinite(num) ? `${num.toFixed(1)} MB` : fallback;
 };
@@ -465,9 +467,9 @@ const MonitoringPage = () => {
                               Internet Online
                             </Badge>
                           ) : (
-                            <Badge variant="destructive">
+                            <Badge variant={centerDetail.internet_status === "offline" ? "destructive" : "secondary"}>
                               <WifiOff className="mr-1 h-3 w-3" />
-                              Internet Offline
+                              {centerDetail.internet_status === "offline" ? "Internet Offline" : "Internet Unverified"}
                             </Badge>
                           )}
 
@@ -490,7 +492,7 @@ const MonitoringPage = () => {
                             Rows
                           </p>
                           <p className="text-lg font-bold text-card-foreground">
-                            {formatInteger(centerDetail.rows_count ?? 0)}
+                            {formatInteger(centerDetail.rows_count || null)}
                           </p>
                         </div>
 
@@ -570,21 +572,21 @@ const MonitoringPage = () => {
                           <p
                             className={cn(
                               "mt-1 text-sm font-semibold",
-                              centerDetail.cloud_connection === "ok"
+                              ["ok", "online"].includes(centerDetail.cloud_connection || "")
                                 ? "text-success"
                                 : "text-destructive"
                             )}
                           >
-                            {centerDetail.cloud_connection === "ok"
+                            {["ok", "online"].includes(centerDetail.cloud_connection || "")
                               ? "✓ Connected"
-                              : "✗ Failed"}
+                              : centerDetail.cloud_connection === "offline" ? "✗ Failed" : "Unknown"}
                           </p>
                         </div>
 
                         <div>
                           <p className="text-xs text-muted-foreground">Orders Today</p>
                           <p className="mt-1 text-sm font-semibold text-card-foreground">
-                            {safeNumber(centerDetail.orders_today, 0)}
+                            {formatInteger(centerDetail.orders_today || null)}
                           </p>
                         </div>
 
