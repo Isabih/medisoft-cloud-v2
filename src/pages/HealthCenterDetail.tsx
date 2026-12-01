@@ -93,8 +93,13 @@ export default function HealthCenterDetail() {
   const { data: report, isPending: loadingReport, refetch: refetchReport } =
     useQuery<SourceReport | null>({
       queryKey: ["source-report", fossId],
-      queryFn: async () =>
-        (await api.get(`/hybrid/source-reports/${fossId}`)).data,
+      queryFn: async () => {
+        const c = (await fetchHealthCenter(id!)).data;
+        if (!c.agent_last_report) return null;
+        return {...c, db_name:c.database_name, received_at:c.agent_last_report,
+          database_size_mb:c.local_size_mb, io_running:c.replica_io, sql_running:c.replica_sql,
+          local_row_count:null, vpn_status:c.cloud_connection === "online" ? "online" : "unknown"};
+      },
       enabled: !!fossId,
       ...LIVE_QUERY_OPTIONS,
       refetchInterval: 15000,
