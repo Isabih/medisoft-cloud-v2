@@ -106,10 +106,12 @@ def centers_live(db: Session = Depends(get_db)):
 
 @router.get("/kpis")
 def dashboard_kpis(db: Session = Depends(get_db)):
-    total_centers = db.execute(text("SELECT COUNT(*) FROM health_centers")).scalar() or 0
-    online = db.execute(text("SELECT COUNT(*) FROM health_centers WHERE status = 'online'")).scalar() or 0
-    partial = db.execute(text("SELECT COUNT(*) FROM health_centers WHERE status = 'partial'")).scalar() or 0
-    offline = db.execute(text("SELECT COUNT(*) FROM health_centers WHERE status = 'offline'")).scalar() or 0
+    from app.routers.health_centers import list_health_centers
+    centers = list_health_centers(db)
+    total_centers = len(centers)
+    online = sum(c["status"] == "online" for c in centers)
+    partial = sum(c["status"] == "partial" for c in centers)
+    offline = sum(c["status"] == "offline" for c in centers)
 
     critical_alerts = db.execute(text("""
         SELECT COUNT(*) FROM alerts
@@ -121,28 +123,20 @@ def dashboard_kpis(db: Session = Depends(get_db)):
         WHERE severity = 'warning' AND resolved_at IS NULL
     """)).scalar() or 0
 
-    high_lag_centers = db.execute(text("""
-        SELECT COUNT(*) FROM (
-          SELECT center_id, MAX(checked_at) mx FROM replication_status GROUP BY center_id
-        ) latest
-        JOIN replication_status rs ON rs.center_id=latest.center_id AND rs.checked_at=latest.mx
-        WHERE COALESCE(rs.seconds_behind,0) >= 300
-    """)).scalar() or 0
-    high_ram_centers = db.execute(text("SELECT COUNT(*) FROM health_centers WHERE COALESCE(ram_usage,0) >= 90")).scalar() or 0
-    high_disk_centers = db.execute(text("SELECT COUNT(*) FROM health_centers WHERE COALESCE(disk_usage,0) >= 90")).scalar() or 0
-    high_drift_databases = db.execute(text("""
-        SELECT COUNT(*) FROM monitored_databases
-        WHERE COALESCE(drift_detected,0)=1 OR COALESCE(data_health_score,100)<90
-    """)).scalar() or 0
+    high_lag_centers = sum(c.get("seconds_behind") is not None and c["seconds_behind"] >= 300 for c in centers)
+    high_ram_centers = sum(c.get("cloud_connection") == "online" and (c.get("ram_usage") or 0) >= 90 for c in centers)
+    high_disk_centers = sum(c.get("cloud_connection") == "online" and (c.get("disk_usage") or 0) >= 90 for c in centers)
+    high_drift_databases = None
 
     return {
         "total_centers": total_centers,
         "online": online,
         "partial": partial,
         "offline": offline,
+        "unknown": total_centers - online - partial - offline,
         "critical_alerts": critical_alerts,
         "warning_alerts": warning_alerts,
-        "missing_backups": 0,
+        "missing_backups": sum(not c.get("last_backup") for c in centers),
         "high_lag_centers": high_lag_centers,
         "high_ram_centers": high_ram_centers,
         "high_disk_centers": high_disk_centers,
