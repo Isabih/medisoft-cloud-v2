@@ -37,7 +37,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { toast } from "sonner";
-import { exportHealthCentersCSV, exportHealthCentersExcel } from "@/lib/export-utils";
+import { exportHealthCentersCSV, exportHealthCentersExcel, exportHealthCentersPDF } from "@/lib/export-utils";
 
 const InternetBadge = ({ status }: { status: string }) => {
   if (status !== "online" && status !== "offline") return <span className="text-xs text-muted-foreground">Unverified</span>;
@@ -100,6 +100,7 @@ const HealthCentersPage = () => {
   const [province, setProvince] = useState<string>("all");
   const [district, setDistrict] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
+  const [pdfSupport,setPdfSupport]=useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const { data: centers = [], isLoading, refetch } = useQuery<HealthCenter[]>({
@@ -181,6 +182,10 @@ const HealthCentersPage = () => {
             </Button>
           </Link>
 
+          <label className="inline-flex items-center gap-1 text-xs"><input type="checkbox" checked={pdfSupport} onChange={e=>setPdfSupport(e.target.checked)}/> Include support IDs & contacts</label>
+          <Button variant="outline" size="sm" disabled={isLoading||!centers.length} onClick={()=>{if(!exportHealthCentersPDF(centers,pdfSupport))toast.error("Allow popups to open the PDF directory.");}}>
+            <Download className="mr-1 h-4 w-4"/> PDF directory (all)
+          </Button>
           <Button
             variant="outline"
             size="sm"
