@@ -60,7 +60,8 @@ type AutoFilledFields = Partial<Record<keyof RegisterHealthCenterPayload, boolea
 const RegisterHealthCenter = () => {
   const navigate = useNavigate();
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("channel") || "");
+  const preselected = useRef(false);
   const [availableDatabases, setAvailableDatabases] = useState<UnregisteredDatabase[]>([]);
   const [loadingDatabases, setLoadingDatabases] = useState(true);
   const [selectingDatabase, setSelectingDatabase] = useState(false);
@@ -331,6 +332,15 @@ const RegisterHealthCenter = () => {
       setSelectingDatabase(false);
     }
   };
+
+  useEffect(() => {
+    const channel = new URLSearchParams(window.location.search).get("channel");
+    if (!channel || loadingDatabases || preselected.current) return;
+    preselected.current = true;
+    const matches = availableDatabases.filter(d => d.replication_channel === channel);
+    if (matches.length === 1) void handleSelectDatabase(matches[0]);
+    else toast.info("Select the correct database for this channel. Automatic mapping is not unique.");
+  }, [availableDatabases, loadingDatabases]);
 
   const handleClearSelection = () => {
     setSelectedDatabaseSchema("");
