@@ -91,7 +91,9 @@ export default function HealthCenterDetail() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState<string | null>(null);
 
-  const { data: hc } = useQuery({
+  const [contacts,setContacts] = useState<Record<string,string>|null>(null);
+  const [savingContacts,setSavingContacts] = useState(false);
+  const { data: hc, refetch: refreshCenter } = useQuery({
     queryKey: ["health-center", id],
     queryFn: async () => (await fetchHealthCenter(id!)).data,
     enabled: !!id,
@@ -106,7 +108,7 @@ export default function HealthCenterDetail() {
         const c = (await fetchHealthCenter(id!)).data;
         if (!c.agent_last_report) return null;
         return {...c, db_name:c.database_name, received_at:c.agent_last_report,
-          database_size_mb:c.local_size_mb, io_running:c.replica_io, sql_running:c.replica_sql,
+          channel_name:c.replication_channel, database_size_mb:c.local_size_mb, io_running:c.replica_io, sql_running:c.replica_sql,
           local_row_count:c.local_rows_count, vpn_status:c.vpn_status ?? "unknown"};
       },
       enabled: !!fossId,
@@ -188,6 +190,8 @@ export default function HealthCenterDetail() {
           )}
         </div>
 
+        <div className="flex gap-2"><Button variant="outline" onClick={()=>setContacts(Object.fromEntries(["anydesk_id","rustdesk_id","phone_number_1","phone_contact_1","phone_role_1","phone_number_2","phone_contact_2","phone_role_2"].map(k=>[k,hc[k]??""])))}>Edit contact information</Button><Button variant="outline" onClick={()=>navigate("/monitoring?center="+id)}>Open Monitoring</Button></div>
+        {contacts && <Card><CardHeader><CardTitle>Manual contact details</CardTitle></CardHeader><CardContent className="space-y-4"><p className="text-sm text-muted-foreground">Database identity, FOSA ID, location and replication configuration are not editable here.</p><div className="grid gap-3 md:grid-cols-2">{Object.entries(contacts).map(([k,v])=><label key={k} className="text-sm capitalize">{k.replaceAll("_"," ")}<input className="mt-1 block w-full rounded-md border bg-background p-2" value={v} onChange={e=>setContacts(old=>old?{...old,[k]:e.target.value}:old)}/></label>)}</div><div className="flex gap-2"><Button disabled={savingContacts} onClick={async()=>{setSavingContacts(true);try{await api.patch("/health-centers/"+id+"/contacts",contacts);await refreshCenter();setContacts(null);toast.success("Contact details saved")}catch(e:any){toast.error(e?.response?.data?.detail||"Contact update failed")}finally{setSavingContacts(false)}}}>Save changes</Button><Button variant="outline" onClick={()=>setContacts(null)}>Cancel</Button></div></CardContent></Card>}
         <Tabs defaultValue="overview" className="space-y-4">
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
