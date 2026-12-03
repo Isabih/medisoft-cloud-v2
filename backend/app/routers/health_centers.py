@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 import uuid
 import pymysql
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -754,3 +754,30 @@ def heartbeat_timeline(center_id: str, hours: int = 24, db: Session = Depends(ge
         "sms_markers": sms_markers,
     }
 # final
+
+class ContactEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    anydesk_id: str | None = Field(default=None,max_length=50)
+    rustdesk_id: str | None = Field(default=None,max_length=50)
+    phone_number_1: str | None = Field(default=None,max_length=30)
+    phone_contact_1: str | None = Field(default=None,max_length=100)
+    phone_role_1: str | None = Field(default=None,max_length=50)
+    phone_number_2: str | None = Field(default=None,max_length=30)
+    phone_contact_2: str | None = Field(default=None,max_length=100)
+    phone_role_2: str | None = Field(default=None,max_length=50)
+
+@router.patch("/{center_id}/contacts")
+def edit_contacts(center_id: str, payload: ContactEdit, request: Request, db: Session = Depends(get_db)):
+    if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
+        raise HTTPException(503,"Monitoring database unavailable")
+    center = db.execute(text("SELECT id,name FROM health_centers WHERE id=:id FOR UPDATE"),{"id":center_id}).mappings().first()
+    if not center:
+        raise HTTPException(404,"Health center not found")
+    fields = payload.model_dump(exclude_unset=True)
+    if not fields:
+        return {"ok":True}
+    fields = {k:(v.strip() or None) if isinstance(v,str) else v for k,v in fields.items()}
+    db.execute(text("UPDATE health_centers SET "+", ".join(k+"=:"+k for k in fields)+" WHERE id=:center_id"),{**fields,"center_id":center_id})
+    db.execute(text("INSERT INTO audit_logs(action,target_type,target_id,target_name,actor,outcome,details,created_at) VALUES ('edit_contacts','health_center',:id,:name,:actor,'success',:details,UTC_TIMESTAMP())"),{"id":center_id,"name":center["name"],"actor":request.state.actor_id,"details":"Fields changed: "+", ".join(fields)})
+    db.commit()
+    return {"ok":True}
