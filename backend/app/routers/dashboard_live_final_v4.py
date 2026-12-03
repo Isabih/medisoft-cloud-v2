@@ -155,6 +155,21 @@ def centers_live(db: Session = Depends(get_db)):
         # verified local server clock. Do not infer clock skew from it alone.
         agent_sent_at = local.get("sent_at")
         telemetry = local if heartbeat_ok and local.get("telemetry_revision") == 2 else {}
+        cloud_orders_estimate = None
+        cloud_orders_size = None
+        if order_columns:
+            meta = db.execute(text("""
+                SELECT TABLE_ROWS AS estimated_rows,
+                       (DATA_LENGTH+INDEX_LENGTH)/1048576 AS size_mb
+                FROM information_schema.TABLES
+                WHERE TABLE_SCHEMA=:schema AND TABLE_NAME='orders'
+            """), {"schema":schema_name}).mappings().first()
+            if meta:
+                cloud_orders_estimate = meta["estimated_rows"]
+                cloud_orders_size = meta["size_mb"]
+        local_estimate = telemetry.get("orders_estimated_rows")
+        estimated_difference = (local_estimate - cloud_orders_estimate
+                                if local_estimate is not None and cloud_orders_estimate is not None else None)
         orders_diagnosis = {
             "schema_exists": bool(order_columns),
             "columns": order_columns,
@@ -170,15 +185,19 @@ def centers_live(db: Session = Depends(get_db)):
             "orders_local_size_mb": telemetry.get("orders_size_mb"),
             "orders_count_basis": "agent_estimate",
             "orders_cloud_count": None,
+            "orders_cloud_estimate": cloud_orders_estimate,
+            "orders_cloud_size_mb": cloud_orders_size,
+            "orders_estimated_difference": estimated_difference,
             "orders_difference": None,
             "comparison_status": "awaiting_checkpointed_orders_metrics",
-            "comparison_reason": "Local agent does not yet provide a verified orders-only count at a shared replication checkpoint.",
+            "comparison_reason": "Estimates are not exact counts or checkpointed integrity checks." if cloud_orders_estimate is not None else "Cloud orders metadata unavailable; check scoped SELECT permissions.",
             "replication_lag_seconds": int(cloud["seconds_behind"]) if cloud_fresh and cloud.get("seconds_behind") is not None else None,
             "lag_reason": (
                 "Cloud replica IO is not running; inspect IO diagnostics." if cloud_fresh and not io_ok else
                 "Cloud replica SQL is not running; inspect Last_SQL_Error." if cloud_fresh and not sql_ok else
                 "Replica reports delay, but source cause is not established." if cloud_fresh and cloud.get("seconds_behind") not in (None, 0) else
-                "No current lag evidence." if cloud_fresh else
+                "Lag measurement unavailable." if cloud_fresh and cloud.get("seconds_behind") is None else
+                "No measured lag." if cloud_fresh else
                 "Cloud replica report is missing or stale; lag cannot be determined."
             ),
         }
