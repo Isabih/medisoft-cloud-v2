@@ -176,3 +176,14 @@ def channel_diagnosis(channel: str, db: Session = Depends(get_db)):
             "seconds_behind":fields.get("Seconds_Behind_Source"),
             "snapshot":snapshot,"analysis":analysis,"reason":analysis["reason"],
             "solution":" ".join(analysis["actions"])}
+
+
+@router.get("/channel-ai")
+def channel_ai(channel: str, db: Session = Depends(get_db)):
+    from app.core.config import settings
+    from app.services.local_replica_ai import analyze_with_ai
+    if not settings.enable_local_ai:
+        return {"status":"disabled"}
+    evidence=channel_diagnosis(channel,db)
+    db.rollback()
+    return {**analyze_with_ai(evidence),"checked_at":evidence["checked_at"]}
