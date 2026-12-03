@@ -1,4 +1,5 @@
 """Fail-closed development dashboard authentication."""
+import re
 from datetime import datetime, timedelta, timezone
 from jose import jwt, JWTError
 from sqlalchemy import text
@@ -32,6 +33,11 @@ def install_guard(app):
             return JSONResponse({"detail": "Authentication required"}, status_code=401)
         except Exception:
             return JSONResponse({"detail": "Authentication unavailable"}, status_code=503)
+        request.state.actor_id = claims["sub"]
+        if request.method == "PATCH" and re.fullmatch(re.escape(prefix) + r"/health-centers/[0-9a-fA-F-]{36}/contacts", path):
+            return await call_next(request)
+        if request.method == "POST" and path == prefix + "/backups/export":
+            return await call_next(request)
         registration_routes = {
             ("GET", prefix + "/databases/available"),
             ("POST", prefix + "/health-centers/validate-db"),
