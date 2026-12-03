@@ -57,6 +57,8 @@ const healthTone = (score: number) => {
 
 export default function OperationsCenter() {
   const [search, setSearch] = useState("");
+  const [view,setView] = useState<"map"|"backups"|"channels">("map");
+  const [kind,setKind] = useState<"hourly"|"nightly">("hourly");
   const scan = useQuery({
     queryKey: ["all-replication-channels"],
     queryFn: async () => (await api.get("/operations/channels")).data,
@@ -92,7 +94,7 @@ export default function OperationsCenter() {
   const scored = [...centers]
     .map((c) => ({ ...c, score: Number(c.health_score ?? 0) }))
     .sort((a, b) => a.score - b.score);
-  const worst = scored.slice(0, 6);
+  const worst = scored.filter(c=>c.status !== "online").slice(0, 6);
 
   const withCoords = points.filter((p) => p.latitude != null && p.longitude != null).length;
 
@@ -104,7 +106,10 @@ export default function OperationsCenter() {
           subtitle="Single pane of glass — fleet status, replication threads, alerts, and health map."
         />
 
-        <Card>
+        <div className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
+          {(["map","backups","channels"] as const).map(v=><button key={v} className={cn("rounded-lg px-4 py-2 text-sm font-semibold",view===v?"bg-primary text-primary-foreground":"hover:bg-muted")} onClick={()=>setView(v)}>{v==="map"?"Rwanda health centers":v==="backups"?"Backup management":"Replication channels"}</button>)}
+        </div>
+        {view==="channels" && (<Card>
           <CardHeader><CardTitle>All MySQL replication channels</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-2">
@@ -113,23 +118,26 @@ export default function OperationsCenter() {
             </div>
             {scan.isError && <p className="text-destructive">Inspection failed. Check backend logs and monitoring account permissions.</p>}
             {scan.data && <p className="text-sm">Total: {channels.length} · Both ON: {channels.filter(c=>c.io_thread==="ON" && c.sql_thread==="ON").length} · IO connecting: {channels.filter(c=>c.io_thread==="CONNECTING").length} · SQL stopped: {channels.filter(c=>c.sql_thread==="OFF").length} · Checked {new Date(scan.data.checked_at).toLocaleString("en-GB",{timeZone:"Africa/Kigali"})}</p>}
-            <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Channel","Source","IO","SQL","Registered","IO error","Diagnosis"].map(h=><th className="p-2 text-left" key={h}>{h}</th>)}</tr></thead><tbody>
-            {visible.map(c=><tr className="border-t" key={c.channel_name}><td className="p-2 font-mono">{c.channel_name}</td><td className="p-2">{c.source_host}:{c.source_port}</td><td className="p-2">{c.io_thread ?? "Unknown"}</td><td className="p-2">{c.sql_thread ?? "Unknown"}</td><td className="p-2">{c.registered?"Yes":"No"}</td><td className="p-2 max-w-sm break-words">{c.io_error || "—"}</td><td className="p-2">{c.diagnosis}</td></tr>)}
+            <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Channel","Source","IO","SQL","Registered","IO error","Diagnosis","Action"].map(h=><th className="p-2 text-left" key={h}>{h}</th>)}</tr></thead><tbody>
+            {visible.map(c=><tr className="border-t" key={c.channel_name}><td className="p-2 font-mono">{c.channel_name}</td><td className="p-2">{c.source_host}:{c.source_port}</td><td className="p-2">{c.io_thread ?? "Unknown"}</td><td className="p-2">{c.sql_thread ?? "Unknown"}</td><td className="p-2">{c.registered?"Yes":"No"}</td><td className="p-2 max-w-sm break-words">{c.io_error || "—"}</td><td className="p-2">{c.diagnosis}</td><td className="p-2">{c.center_id && <Link className="text-primary underline" to={`/monitoring?center=${c.center_id}`}>Monitoring</Link>}</td></tr>)}
             </tbody></table></div>
             {!scan.data && !scan.isError && <p className="text-muted-foreground text-sm">Click Check All Channels to read live MySQL thread states.</p>}
           </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>Backup management & exports</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <button className="rounded-md border px-3 py-2" onClick={()=>inventory.refetch()}>Refresh backup inventory</button>
-            {inventory.isError && <p className="text-destructive">Backup inventory request failed.</p>}
-            <p className="text-sm">Nightly schedule: {inventory.data?.nightly_schedule ?? "—"} {inventory.data?.timezone ?? ""}. Scheduler configuration: {inventory.data?.nightly_enabled ? "Enabled (execution not verified)" : "Disabled"}.</p>
-            <p className="text-sm">Database exports: {inventory.data?.export_enabled ? "Configured; worker not verified" : "Disabled — dedicated credentials and secure worker required"}.</p>
-            <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Database","Hourly backup","Nightly backup"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=><tr key={c.id} className="border-t"><td className="p-2">{c.database_name}</td>{[c.hourly,c.nightly].map((b:any,i:number)=><td key={i} className="p-2">{b?.status ?? "Unknown"}{b?.filename && <div className="break-all">{b.filename}<br/>{b.size_mb} MB · {b.age_minutes} minutes old</div>}</td>)}</tr>)}</tbody></table></div>
-            <p className="text-xs text-muted-foreground">Discovered files are not verified restores. Missing permissions are reported as unavailable.</p>
+        </Card>)}
+        {view==="backups" && <Card>
+          <CardHeader><CardTitle>Backup management</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <select className="rounded-lg border bg-background px-4 py-2" value={kind} onChange={e=>setKind(e.target.value as "hourly"|"nightly")}><option value="hourly">Hourly backups</option><option value="nightly">Nightly backups</option></select>
+              <button className="rounded-lg border px-4 py-2" onClick={()=>inventory.refetch()}>Refresh</button>
+              <span className="text-sm text-muted-foreground">{kind==="nightly"?"Schedule: "+(inventory.data?.nightly_schedule ?? "—")+" CAT · "+(inventory.data?.nightly_enabled?"Configured":"Disabled"):"Expected every 60 minutes"}</span>
+            </div>
+            {inventory.isError && <p className="text-destructive">Inventory unavailable.</p>}
+            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr>{["Health center","Database","Status","Latest file","Size","Age","Actions"].map(h=><th key={h} className="p-3 text-left font-semibold whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=>{const b=c[kind];return <tr key={c.id} className="border-t hover:bg-muted/30"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{b?.status==="found_unverified"?(b.age_minutes>(kind==="hourly"?90:1500)?"Stale · unverified":"Found · unverified"):b?.status==="unavailable"?"Access unavailable":b?.status==="missing"?"Missing":"Unknown"}</td><td className="p-3 text-xs">{b?.filename??"—"}</td><td className="p-3 whitespace-nowrap">{b?.size_mb==null?"—":b.size_mb+" MB"}</td><td className="p-3 whitespace-nowrap">{b?.age_minutes==null?"—":b.age_minutes<60?Math.round(b.age_minutes)+" min":(b.age_minutes/60).toFixed(1)+" h"}</td><td className="p-3"><Link className="text-primary underline" to={`/monitoring?center=${c.id}`}>Monitoring</Link><div className="text-xs text-muted-foreground">Download not enabled</div></td></tr>})}</tbody></table></div>
+            <p className="text-xs text-muted-foreground">File discovery is not restore verification. Database extraction requires a configured export worker.</p>
           </CardContent>
-        </Card>
+        </Card>}
+        {view==="map" && <>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat title="Total centers" value={s.total_centers ?? 0} icon={<Building2 className="h-5 w-5" />} />
           <Stat title="Online" value={s.online ?? 0} tone="success" icon={<Wifi className="h-5 w-5" />} />
@@ -147,9 +155,7 @@ export default function OperationsCenter() {
           <Stat
             title="Fleet health (avg)"
             value={
-              centers.length
-                ? Math.round(centers.reduce((a, c) => a + Number(c.health_score ?? 0), 0) / centers.length)
-                : 0
+              "Not verified"
             }
             icon={<Activity className="h-5 w-5" />}
           />
@@ -176,7 +182,7 @@ export default function OperationsCenter() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Needs attention (lowest health score)</CardTitle>
+            <CardTitle className="text-base">Facilities requiring attention</CardTitle>
           </CardHeader>
           <CardContent>
             {worst.length === 0 ? (
@@ -197,7 +203,7 @@ export default function OperationsCenter() {
                       <Progress value={c.score} className="h-2" />
                     </div>
                     <span className={cn("min-w-[3.5rem] rounded-md px-2 py-1 text-center text-xs font-semibold", healthTone(c.score))}>
-                      {c.score}
+                      {c.health_score ?? "—"}
                     </span>
                   </li>
                 ))}
@@ -205,6 +211,7 @@ export default function OperationsCenter() {
             )}
           </CardContent>
         </Card>
+        </>}
       </div>
     </DashboardLayout>
   );
