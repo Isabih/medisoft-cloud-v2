@@ -60,13 +60,33 @@ export default function OperationsCenter() {
   const [view,setView] = useState<"map"|"backups"|"channels">("map");
   const [exporting,setExporting] = useState<string|null>(null);
   const [exportError,setExportError] = useState("");
-  async function downloadExport(c:any) {
-    if (!window.confirm("Export the complete clinic database? This file contains confidential health information. Save it securely.")) return;
-    setExporting(c.id);setExportError("");
+  const [selectedExport,setSelectedExport] = useState<any>(null);
+  const [username,setUsername] = useState("");
+  const [password,setPassword] = useState("");
+  const [ready,setReady] = useState<Record<string,string>>({});
+  async function prepareExport() {
+    const c=selectedExport;
+    setSelectedExport(null);setExporting(c.id);setExportError("");
+    const credentials={username,password};
+    setPassword("");
     try {
-      const r=await api.post("/backups/export",null,{params:{center_id:c.id},responseType:"blob",timeout:750000});
-      const url=URL.createObjectURL(r.data);const a=document.createElement("a");a.href=url;a.download=c.database_name+".sql.zst";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-    } catch(e:any) {setExportError("Export failed. Check export configuration, permissions and backend logs.");} finally {setExporting(null);}
+      const r=await api.post("/backups/export",credentials,{params:{center_id:c.id},timeout:750000});
+      setReady(old=>({...old,[c.id]:r.data.export_id}));
+    } catch {setExportError("Export failed. Verify credentials and server configuration.");}
+    finally {setExporting(null);}
+  }
+  async function saveFile(path:string,name:string) {
+    const r=await api.get(path,{responseType:"blob",timeout:750000});
+    const url=URL.createObjectURL(r.data);
+    const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }
+  async function downloadExport(c:any) {
+    if (!ready[c.id]) {setSelectedExport(c);return;}
+    setExporting(c.id);
+    try {await saveFile("/backups/export/"+ready[c.id],c.database_name+".sql.zst");setReady(old=>{const next={...old};delete next[c.id];return next;});}
+    catch {setExportError("Download failed or export expired.");setReady(old=>{const next={...old};delete next[c.id];return next;});}
+    finally {setExporting(null);}
   }
   const [kind,setKind] = useState<"hourly"|"nightly">("hourly");
   const scan = useQuery({
