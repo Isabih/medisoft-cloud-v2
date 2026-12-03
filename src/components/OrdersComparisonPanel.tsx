@@ -13,7 +13,7 @@ export function OrdersComparisonPanel({data,loading,error,onRefresh}:{data:any;l
   const rows=[
     ["MySQL connectivity",status(d?.local_status),status(d?.cloud_status)],
     ["Orders rows (estimated)",number(d?.local_orders_estimate),number(d?.cloud_orders_estimate)],
-    ["Orders rows (exact)","Not reported",number(d?.cloud_orders_exact)],
+    ["Orders rows (exact)",d?.local_orders_exact==null?"Not reported":number(d.local_orders_exact),d?.cloud_orders_exact==null?(d?.exact_reason??"Unavailable"):number(d.cloud_orders_exact)],
     ["Orders today",number(d?.local_orders_today),number(d?.cloud_orders_today)],
     ["Orders table size",size(d?.local_orders_mb),size(d?.cloud_orders_mb)],
     ["Orders table available",d?.local_orders_estimate!=null?"Reported":"Unknown",d?.cloud_orders_tables===1?"Visible":"Unknown"],
@@ -26,6 +26,7 @@ export function OrdersComparisonPanel({data,loading,error,onRefresh}:{data:any;l
       <button type="button" onClick={onRefresh} disabled={loading} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold"><RefreshCw className={cn("h-4 w-4",loading&&"animate-spin")}/>Refresh</button>
     </CardHeader>
     <CardContent className="space-y-4">
+      {d?.metadata_reason&&<p className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">{d.metadata_reason}</p>}
       {error&&<p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">Comparison unavailable. Check backend and database permissions.</p>}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">Estimated count similarity</p><p className="mt-1 text-2xl font-semibold tabular-nums">{pct==null?"—":pct.toFixed(2)+"%"}</p>{pct!=null&&<div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:pct+"%"}}/></div>}<p className="mt-2 text-xs text-muted-foreground">Not a verified data match</p></div>
@@ -34,7 +35,7 @@ export function OrdersComparisonPanel({data,loading,error,onRefresh}:{data:any;l
       </div>
       <div className="overflow-x-auto rounded-xl border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr><th className="p-3 text-left">Measurement</th><th className="p-3 text-left"><span className="inline-flex items-center gap-2"><Server className="h-4 w-4"/>Local source</span></th><th className="p-3 text-left"><span className="inline-flex items-center gap-2"><Database className="h-4 w-4"/>Cloud replica</span></th></tr></thead><tbody>{rows.map(([label,l,r])=><tr className="border-t hover:bg-muted/30" key={label}><th className="p-3 text-left font-medium">{label}</th><td className="p-3 tabular-nums">{l}</td><td className="p-3 tabular-nums">{r}</td></tr>)}</tbody></table></div>
       <div className="grid gap-3 md:grid-cols-2"><div className="rounded-xl border p-3"><p className="text-xs font-semibold">Cloud orders columns</p><p className="mt-2 text-xs text-muted-foreground break-words">{d?.columns?.map((c:any)=>c.COLUMN_NAME+" ("+c.DATA_TYPE+")").join(", ")||"Unavailable"}</p></div><div className="rounded-xl border p-3"><p className="text-xs font-semibold">Cloud orders indexes</p><p className="mt-2 text-xs text-muted-foreground break-words">{d?.indexes?.map((c:any)=>c.INDEX_NAME+": "+c.COLUMN_NAME).join(", ")||"Unavailable"}</p></div></div>
-      <p className="flex gap-2 text-xs text-muted-foreground"><Clock className="h-4 w-4 shrink-0"/>{d?.today_reason??"Daily order count not yet available"}. Local clock is the agent sample, not a synchronized live clock. Estimates cannot prove replication integrity; exact comparable snapshots are required.</p>
+      <p className="flex gap-2 text-xs text-muted-foreground"><Clock className="h-4 w-4 shrink-0"/>{d?.today_reason??"Daily order count not yet available"}. Local daily and exact counts require an updated agent. Local clock is the agent sample, not a synchronized live clock. Estimates cannot prove replication integrity; exact comparable snapshots are required.</p>
     </CardContent>
   </Card>;
 }
