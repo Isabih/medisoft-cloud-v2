@@ -138,3 +138,37 @@ export function exportOperationalExcel(rows: OperationalRow[]) {
   downloadBlob(new Blob([html], { type: "application/vnd.ms-excel" }),
     `operational_report_${new Date().toISOString().split("T")[0]}.xls`);
 }
+
+
+// Printable directory generated locally from authenticated facility data.
+export function exportHealthCentersPDF(centers: HealthCenter[], includeSupport = true): boolean {
+  const w=window.open("","_blank");
+  if(!w) return false;
+  w.opener=null;
+  const escape=(v:unknown)=>String(v==null||v===""?"Not recorded":v).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]!));
+  const rows=[...centers].sort((a,b)=>(a.province||"").localeCompare(b.province||"")||(a.district||"").localeCompare(b.district||"")||(a.name||"").localeCompare(b.name||""));
+  const stamp=new Date().toLocaleString("en-GB",{timeZone:"Africa/Kigali"});
+  const field=(label:string,value:unknown)=>'<div class="field"><span>'+escape(label)+'</span><b>'+escape(value)+'</b></div>';
+  let body="";
+  let previous="";
+  for(const [i,c] of rows.entries()){
+    const region=(c.province||"Unassigned")+" / "+(c.district||"Unassigned");
+    if(region!==previous){body+='<h2>'+escape(region)+'</h2>';previous=region;}
+    const extra=c as HealthCenter & {phone_role_1?:string;phone_role_2?:string;source_host?:string;source_port?:number;latitude?:number;longitude?:number};
+    body+='<article><h3>'+String(i+1).padStart(2,"0")+' · '+escape(c.name)+'</h3><div class="grid">'+
+      field("FOSA ID",c.foss_id)+field("Database",c.database_name)+field("Replication channel",c.replication_channel)+
+      field("Status",c.status)+field("Internet / MySQL",(c.internet_status||"Unverified")+" / "+(c.mysql_status||"Unverified"))+
+      field("IO / SQL",(c.replication?.io_running||"Unverified")+" / "+(c.replication?.sql_running||"Unverified"))+
+      field("Measured lag",c.replication?.seconds_behind==null?"Unverified":c.replication.seconds_behind+" s")+
+      field("Last seen (CAT)",c.last_seen && !isNaN(Date.parse(c.last_seen))?new Date(c.last_seen).toLocaleString("en-GB",{timeZone:"Africa/Kigali"}):null)+
+      field("Database size (MB)",c.data_size_mb)+
+      (includeSupport?field("AnyDesk ID",c.anydesk_id)+field("RustDesk ID",c.rustdesk_id)+field("Source host / port",extra.source_host?extra.source_host+":"+String(extra.source_port??""):null)+
+      field("Contact 1",[extra.phone_role_1,c.phone_contact_1,c.phone_number_1].filter(Boolean).join(" · "))+field("Contact 2",[extra.phone_role_2,c.phone_contact_2,c.phone_number_2].filter(Boolean).join(" · ")):"")+
+      '</div></article>';
+  }
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Medisoft Health Center Directory</title><style>@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font:11px Arial,sans-serif;color:#153142;margin:0}header{border-bottom:3px solid #0d9488;padding:12px 0;margin-bottom:16px}h1{font-size:24px;margin:4px 0}p{line-height:1.5}h2{font-size:13px;color:#0f766e;margin:18px 0 7px;break-after:avoid}article{border:1px solid #b9c9d0;border-radius:7px;margin:0 0 9px;padding:10px;break-inside:avoid}h3{font-size:14px;margin:0 0 8px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.field{overflow-wrap:anywhere}.field span{display:block;color:#536875;font-size:10px;margin-bottom:3px}.field b{font-weight:500}button{padding:9px 14px;margin:12px 0;background:#0d9488;color:white;border:0;border-radius:5px;cursor:pointer}@media print{button{display:none}}</style></head><body><header><small>MEDISOFT V4 · FACILITY DIRECTORY</small><h1>Health Center Directory</h1><p>'+escape(rows.length)+' registered facilities · Generated '+escape(stamp)+' CAT</p><p>'+(includeSupport?'CONFIDENTIAL — internal authorized IT/support use only. Contains remote support IDs and contact details.':'Internal directory — remote access and contact details omitted.')+'</p></header><button id="print">Print / Save as PDF</button>'+body+'</body></html>');
+  w.document.close();
+  w.document.getElementById("print")?.addEventListener("click",()=>w.print());
+  w.focus();
+  return true;
+}
