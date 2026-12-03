@@ -33,10 +33,10 @@ def centers_live(db: Session = Depends(get_db)):
             SELECT *,
                    TIMESTAMPDIFF(MINUTE, COALESCE(created_at, sent_at), UTC_TIMESTAMP()) AS heartbeat_age_minutes
             FROM source_agent_reports
-            WHERE foss_id=:foss_id
+            WHERE foss_id=:foss_id AND db_name=:database AND channel_name=:channel
             ORDER BY id DESC
             LIMIT 1
-        """), {"foss_id": foss_id}).mappings().first()
+        """), {"foss_id": foss_id,"database":hc["database_name"],"channel":hc["replication_channel"]}).mappings().first()
 
         cloud = db.execute(text("""
             SELECT *,
@@ -154,6 +154,7 @@ def centers_live(db: Session = Depends(get_db)):
         # sent_at is reported by the local agent; it is NOT an independently
         # verified local server clock. Do not infer clock skew from it alone.
         agent_sent_at = local.get("sent_at")
+        telemetry = local if heartbeat_ok and local.get("telemetry_revision") == 2 else {}
         orders_diagnosis = {
             "schema_exists": bool(order_columns),
             "columns": order_columns,
@@ -162,10 +163,12 @@ def centers_live(db: Session = Depends(get_db)):
             "cloud_time_local": str(clock_row["cloud_local"]) if clock_row else None,
             "cloud_mysql_timezone": str(clock_row["mysql_timezone"]) if clock_row else None,
             "local_agent_reported_time": str(agent_sent_at) if agent_sent_at else None,
-            "local_agent_received_at": str(local.get("received_at")) if local.get("received_at") else None,
+            "local_agent_received_at": local["created_at"].replace(tzinfo=timezone.utc).isoformat() if local.get("created_at") else None,
             "local_clock_skew_seconds": None,
             "local_clock_status": "unverified",
-            "orders_local_count": None,
+            "orders_local_count": telemetry.get("orders_estimated_rows"),
+            "orders_local_size_mb": telemetry.get("orders_size_mb"),
+            "orders_count_basis": "agent_estimate",
             "orders_cloud_count": None,
             "orders_difference": None,
             "comparison_status": "awaiting_checkpointed_orders_metrics",
@@ -197,7 +200,9 @@ def centers_live(db: Session = Depends(get_db)):
                 "incident_opened_at": str(incident["opened_at"]) if incident["opened_at"] else None,
                 "recovery_emailed_at": str(incident["recovery_emailed_at"]) if incident["recovery_emailed_at"] else None,
             } if incident else None),
-            "internet_status": "unknown",
+            "internet_status": local.get("internet_status","unknown") if heartbeat_ok else "unknown",
+            "internet_status_basis": "agent_reported",
+            **{k: telemetry.get(k) for k in ("vpn_status","disk_total_gb","disk_free_gb","orders_estimated_rows","orders_size_mb","source_peer_ip","reported_latest_data_time","source_config_ok","connected_replicas","replica_hosts_json","hostname")},
             "mysql_status": ("online" if mysql_ok else "offline") if heartbeat_ok and local.get("mysql_status") is not None else "unknown",
 
             "backend_connection": "online" if heartbeat_ok else "unknown",
@@ -228,25 +233,25 @@ def centers_live(db: Session = Depends(get_db)):
             "local_size_mb": db_size,
             "data_size_mb": db_size,
 
-            "rows": rows_count,
-            "rows_count": rows_count,
-            "local_rows_count": rows_count,
-            "local_table_count": table_count,
+            "rows": telemetry.get("local_rows_count"),
+            "rows_count": telemetry.get("local_rows_count"),
+            "local_rows_count": telemetry.get("local_rows_count"),
+            "local_table_count": telemetry.get("local_table_count"),
 
             "db_health": None,
             "db_health_score": None,
             "db_health_percent": None,
             "integrity_score": None,
 
-            "rows_difference": row_diff,
-            "size_difference_mb": size_diff,
+            "rows_difference": None,
+            "size_difference_mb": None,
             "drift_reason": "Orders comparison not verified",
             "drift_summary": "Orders comparison not verified",
 
             "orders_today": None,
-            "success_rate": success_rate,
-            "risk_score": risk_score,
-            "health_score": health_score,
+            "success_rate": None,
+            "risk_score": None,
+            "health_score": None,
 
             "cloud_report_fresh": cloud_fresh,
             "cloud_report_age_minutes": int(cloud_age) if cloud_age is not None else None,
