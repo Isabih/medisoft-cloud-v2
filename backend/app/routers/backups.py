@@ -105,6 +105,8 @@ def export_database(request: Request, center_id: str, credentials: ExportCredent
     from app.core.config import settings
     if not settings.enable_database_exports:
         raise HTTPException(503, "Database exports are disabled")
+    if request.headers.get("x-forwarded-proto") != "https":
+        raise HTTPException(403, "HTTPS is required for database exports")
     if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
         raise HTTPException(503, "Monitoring database unavailable")
     from app.routers.auth import pwd_context
@@ -167,6 +169,7 @@ def export_database(request: Request, center_id: str, credentials: ExportCredent
         audit("success","Compressed dump verified; download response prepared")
         # Ready archive is bound to requesting administrator, not a public URL.
         import json
+        os.chmod(dest,0o600)
         (work/"ready.json").write_text(json.dumps({"actor":request.state.actor_id,"filename":dest.name}))
         return {"export_id":work.name,"filename":dest.name,"size_bytes":dest.stat().st_size}
     except HTTPException:
@@ -190,6 +193,8 @@ def download_export(export_id: str, request: Request):
     from fastapi.responses import FileResponse
     from starlette.background import BackgroundTask
     from app.core.config import settings
+    if request.headers.get("x-forwarded-proto") != "https":
+        raise HTTPException(403,"HTTPS is required for database downloads")
     if not settings.enable_database_exports or not re.fullmatch(r"export-[a-z0-9_]{8}",export_id):
         raise HTTPException(404,"Export unavailable")
     work = Path(settings.export_dir)/export_id
@@ -204,6 +209,13 @@ def download_export(export_id: str, request: Request):
             raise ValueError()
     except (OSError,ValueError,KeyError):
         raise HTTPException(404,"Export unavailable or expired")
+    if request.headers.get("range"):
+        raise HTTPException(416,"Partial export downloads are disabled")
+    # Claim the ready archive atomically so concurrent requests cannot delete it mid-transfer.
+    try:
+        (work/"ready.json").rename(work/"claimed.json")
+    except OSError:
+        raise HTTPException(409,"Export is already being downloaded")
     return FileResponse(dest,filename=dest.name,media_type="application/octet-stream",headers={"Cache-Control":"no-store","Accept-Ranges":"none"},background=BackgroundTask(shutil.rmtree,work,ignore_errors=True))
 
 @router.get("/download/{center_id}/{kind}")
@@ -213,6 +225,8 @@ def download_backup(center_id: str, kind: str, request: Request, db: Session = D
     from fastapi import HTTPException
     from fastapi.responses import FileResponse
     from app.core.config import settings
+    if request.headers.get("x-forwarded-proto") != "https":
+        raise HTTPException(403,"HTTPS is required for backup downloads")
     if kind not in ("hourly","nightly") or db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
         raise HTTPException(404,"Backup unavailable")
     name = db.execute(text("SELECT database_name FROM health_centers WHERE id=:id"),{"id":center_id}).scalar()
