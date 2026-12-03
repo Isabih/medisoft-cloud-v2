@@ -33,7 +33,7 @@ def get_cloud_status():
         data["disk_percent"] = data.get("disk_usage")
         data["load_average"] = ", ".join(f"{v:.2f}" for v in data.get("load_average", []))
         data["api_status"] = "online"
-        data["internet_status"] = "unknown"
+        data["internet_status"] = data.get("internet_status", "unknown")
         try:
             with SessionLocal() as db:
                 data["database_status"] = "online" if db.execute(text("SELECT 1")).scalar() == 1 else "unknown"
