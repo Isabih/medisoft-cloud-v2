@@ -1,3 +1,5 @@
+import { useState } from "react";
+import api from "@/lib/api";
 import { useQuery } from "@tanstack/react-query";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { PageHeader } from "@/components/DashboardWidgets";
@@ -54,6 +56,19 @@ const healthTone = (score: number) => {
 };
 
 export default function OperationsCenter() {
+  const [search, setSearch] = useState("");
+  const scan = useQuery({
+    queryKey: ["all-replication-channels"],
+    queryFn: async () => (await api.get("/operations/channels")).data,
+    enabled: false, retry: false,
+  });
+  const channels: any[] = scan.data?.channels ?? [];
+  const visible = channels.filter(c => [c.channel_name,c.source_host,c.io_thread,c.sql_thread].join(" ").toLowerCase().includes(search.toLowerCase()));
+  const inventory = useQuery({
+    queryKey: ["backup-inventory"],
+    queryFn: async () => (await api.get("/backups/inventory")).data,
+    retry: false, refetchInterval: 60000,
+  });
   const { data: summary } = useQuery<OperationsSummary>({
     queryKey: ["operations", "summary"],
     queryFn: async () => (await fetchOperationsSummary()).data,
@@ -89,6 +104,32 @@ export default function OperationsCenter() {
           subtitle="Single pane of glass — fleet status, replication threads, alerts, and health map."
         />
 
+        <Card>
+          <CardHeader><CardTitle>All MySQL replication channels</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground" disabled={scan.isFetching} onClick={() => scan.refetch()}>{scan.isFetching ? "Checking..." : "Check All Channels"}</button>
+              <input className="rounded-md border bg-background px-3 py-2" placeholder="Search channel, IP or status" value={search} onChange={e=>setSearch(e.target.value)} />
+            </div>
+            {scan.isError && <p className="text-destructive">Inspection failed. Check backend logs and monitoring account permissions.</p>}
+            {scan.data && <p className="text-sm">Total: {channels.length} · Both ON: {channels.filter(c=>c.io_thread==="ON" && c.sql_thread==="ON").length} · IO connecting: {channels.filter(c=>c.io_thread==="CONNECTING").length} · SQL stopped: {channels.filter(c=>c.sql_thread==="OFF").length} · Checked {new Date(scan.data.checked_at).toLocaleString("en-GB",{timeZone:"Africa/Kigali"})}</p>}
+            <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Channel","Source","IO","SQL","Registered","IO error","Diagnosis"].map(h=><th className="p-2 text-left" key={h}>{h}</th>)}</tr></thead><tbody>
+            {visible.map(c=><tr className="border-t" key={c.channel_name}><td className="p-2 font-mono">{c.channel_name}</td><td className="p-2">{c.source_host}:{c.source_port}</td><td className="p-2">{c.io_thread ?? "Unknown"}</td><td className="p-2">{c.sql_thread ?? "Unknown"}</td><td className="p-2">{c.registered?"Yes":"No"}</td><td className="p-2 max-w-sm break-words">{c.io_error || "—"}</td><td className="p-2">{c.diagnosis}</td></tr>)}
+            </tbody></table></div>
+            {!scan.data && !scan.isError && <p className="text-muted-foreground text-sm">Click Check All Channels to read live MySQL thread states.</p>}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Backup management & exports</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <button className="rounded-md border px-3 py-2" onClick={()=>inventory.refetch()}>Refresh backup inventory</button>
+            {inventory.isError && <p className="text-destructive">Backup inventory request failed.</p>}
+            <p className="text-sm">Nightly schedule: {inventory.data?.nightly_schedule ?? "—"} {inventory.data?.timezone ?? ""}. Scheduler configuration: {inventory.data?.nightly_enabled ? "Enabled (execution not verified)" : "Disabled"}.</p>
+            <p className="text-sm">Database exports: {inventory.data?.export_enabled ? "Configured; worker not verified" : "Disabled — dedicated credentials and secure worker required"}.</p>
+            <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Database","Hourly backup","Nightly backup"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=><tr key={c.id} className="border-t"><td className="p-2">{c.database_name}</td>{[c.hourly,c.nightly].map((b:any,i:number)=><td key={i} className="p-2">{b?.status ?? "Unknown"}{b?.filename && <div className="break-all">{b.filename}<br/>{b.size_mb} MB · {b.age_minutes} minutes old</div>}</td>)}</tr>)}</tbody></table></div>
+            <p className="text-xs text-muted-foreground">Discovered files are not verified restores. Missing permissions are reported as unavailable.</p>
+          </CardContent>
+        </Card>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat title="Total centers" value={s.total_centers ?? 0} icon={<Building2 className="h-5 w-5" />} />
           <Stat title="Online" value={s.online ?? 0} tone="success" icon={<Wifi className="h-5 w-5" />} />
@@ -102,7 +143,7 @@ export default function OperationsCenter() {
 
           <Stat title="Alerts today" value={s.alerts_today ?? 0} tone="warning" icon={<Bell className="h-5 w-5" />} />
           <Stat title="Critical open" value={s.critical_open ?? 0} tone="danger" icon={<ShieldAlert className="h-5 w-5" />} />
-          <Stat title="Avg replication lag" value={`${s.avg_replication_lag_seconds ?? 0}s`} icon={<Timer className="h-5 w-5" />} />
+          <Stat title="Avg replication lag" value={s.avg_replication_lag_seconds == null ? "Unknown" : `${s.avg_replication_lag_seconds}s`} icon={<Timer className="h-5 w-5" />} />
           <Stat
             title="Fleet health (avg)"
             value={
