@@ -67,6 +67,9 @@ export function DatabaseIntegrityPanel() {
               <p>Orders indexes: {d.indexes?.map((x: any) => x.name + ":" + x.column_name).join(", ") || "Unavailable"}</p>
               <p>Replica lag: {d.replication_lag_seconds == null ? "Unknown" : d.replication_lag_seconds + " seconds"}</p>
               <p className="text-amber-700 dark:text-amber-400">Why: {d.lag_reason}</p>
+              <p>Local orders estimate: {d.orders_local_count?.toLocaleString() ?? "Unavailable"}</p>
+              <p>Local orders size: {d.orders_local_size_mb == null ? "Unavailable" : `${d.orders_local_size_mb} MB`}</p>
+              <p>Cloud orders count: {d.orders_cloud_count?.toLocaleString() ?? "Unavailable"}</p>
               <p>Orders comparison: {d.comparison_reason}</p>
               {center.io_diagnostics?.reason && <p>IO diagnosis: {center.io_diagnostics.reason}</p>}
               {center.io_diagnostics?.suggested_solution && <p>Suggested action: {center.io_diagnostics.suggested_solution}</p>}
