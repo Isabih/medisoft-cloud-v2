@@ -33,6 +33,15 @@ type SourceReport = {
   internet_status: string | null;
   cloud_connection: string | null;
   vpn_status: string | null;
+  disk_total_gb?: number | null;
+  disk_free_gb?: number | null;
+  orders_estimated_rows?: number | null;
+  orders_size_mb?: number | null;
+  source_config_ok?: boolean | null;
+  source_peer_ip?: string | null;
+  local_table_count?: number | null;
+  replica_hosts_json?: string | null;
+  reported_latest_data_time?: string | null;
   cpu_usage: number;
   ram_usage: number;
   disk_usage: number;
@@ -98,7 +107,7 @@ export default function HealthCenterDetail() {
         if (!c.agent_last_report) return null;
         return {...c, db_name:c.database_name, received_at:c.agent_last_report,
           database_size_mb:c.local_size_mb, io_running:c.replica_io, sql_running:c.replica_sql,
-          local_row_count:null, vpn_status:c.cloud_connection === "online" ? "online" : "unknown"};
+          local_row_count:c.local_rows_count, vpn_status:c.vpn_status ?? "unknown"};
       },
       enabled: !!fossId,
       ...LIVE_QUERY_OPTIONS,
@@ -212,10 +221,20 @@ export default function HealthCenterDetail() {
                     <Row k="Database" v={report.db_name} />
                     <Row k="Channel" v={report.channel_name} />
                     <Row k="MySQL" v={report.mysql_status} />
-                    <Row k="Internet" v={report.internet_status} />
+                    <Row k="Internet (agent reported)" v={report.internet_status} />
+                    <Row k="VPN (agent reported)" v={report.vpn_status} />
+                    <Row k="Authenticated peer IP" v={report.source_peer_ip} />
+                    <Row k="Disk capacity" v={report.disk_total_gb == null ? "Unknown" : `${report.disk_total_gb} GB`} />
+                    <Row k="Disk free" v={report.disk_free_gb == null ? "Unknown" : `${report.disk_free_gb} GB`} />
+                    <Row k="Table count" v={report.local_table_count?.toLocaleString()} />
+                    <Row k="Orders (estimated)" v={report.orders_estimated_rows?.toLocaleString()} />
+                    <Row k="Orders size" v={report.orders_size_mb == null ? "Unknown" : `${report.orders_size_mb} MB`} />
+                    <Row k="Source configuration (reported)" v={report.source_config_ok == null ? "Unknown" : report.source_config_ok ? "OK" : "Not OK"} />
+                    <Row k="Replica hosts (reported)" v={report.replica_hosts_json} />
+                    <Row k="Latest data time (reported, timezone unverified)" v={report.reported_latest_data_time} />
                     <Row k="Cloud link" v={report.cloud_connection} />
-                    <Row k="Connected replicas" v={String(report.connected_replicas)} />
-                    <Row k="Local rows" v={report.local_row_count?.toLocaleString()} />
+                    <Row k="Connected replicas" v={report.connected_replicas == null ? "Unknown" : String(report.connected_replicas)} />
+                    <Row k="Local rows (estimated)" v={report.local_row_count?.toLocaleString()} />
                     <Row k="DB size" v={`${report.database_size_mb} MB`} />
                     <Row k="Last sent" v={report.sent_at} />
                     <Row k="Last received" v={report.received_at} />
