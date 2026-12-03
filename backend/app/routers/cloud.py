@@ -29,7 +29,10 @@ def get_cloud_status():
         data["uptime"] = f"{seconds // 86400}d {(seconds % 86400) // 3600}h {(seconds % 3600) // 60}m"
         for resource in ("ram", "disk"):
             total, free = data.get(f"{resource}_total_gb"), data.get(f"{resource}_free_gb")
-            data[f"{resource}_used_gb"] = round(total - free, 2) if isinstance(total, (int, float)) and isinstance(free, (int, float)) and 0 <= free <= total else None
+            if resource == "disk":
+                data["disk_used_gb"] = data.get("disk_used_gb")
+            else:
+                data[f"{resource}_used_gb"] = round(total - free, 2) if isinstance(total, (int, float)) and isinstance(free, (int, float)) and 0 <= free <= total else None
         data["disk_percent"] = data.get("disk_usage")
         data["load_average"] = ", ".join(f"{v:.2f}" for v in data.get("load_average", []))
         data["api_status"] = "online"
