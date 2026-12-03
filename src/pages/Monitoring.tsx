@@ -1,4 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
+import api from "@/lib/api";
+import { OrdersComparisonPanel } from "@/components/OrdersComparisonPanel";
 import { useQuery } from "@tanstack/react-query";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { PageHeader, StatusBadge } from "@/components/DashboardWidgets";
@@ -197,6 +199,11 @@ const MonitoringPage = () => {
     refetchInterval: 5000,
   });
 
+  const {data: ordersComparison, isFetching: comparingOrders, isError: comparisonError, refetch: refreshComparison} = useQuery({
+    queryKey:["orders-comparison",selectedCenterId],
+    queryFn:async ()=>(await api.get(`/health-centers/${selectedCenterId}/orders-comparison`)).data,
+    enabled:!!selectedCenterId, retry:false, refetchInterval:60000,
+  });
   const {
     data: driftReport,
     isFetching: fetchingDrift,
@@ -489,10 +496,10 @@ const MonitoringPage = () => {
                         <div className="rounded-lg bg-muted/30 p-3">
                           <p className="flex items-center gap-1 text-xs text-muted-foreground">
                             <Database className="h-3 w-3" />
-                            Rows
+                            Local rows (estimated)
                           </p>
                           <p className="text-lg font-bold text-card-foreground">
-                            {formatInteger(centerDetail.local_rows_count ?? centerDetail.rows_count ?? null)}
+                            {formatInteger((centerDetail as HealthCenter & {local_rows_count?:number|null}).local_rows_count ?? centerDetail.rows_count ?? null)}
                           </p>
                         </div>
 
@@ -584,9 +591,9 @@ const MonitoringPage = () => {
                         </div>
 
                         <div>
-                          <p className="text-xs text-muted-foreground">Orders Today</p>
+                          <p className="text-xs text-muted-foreground">Orders Today · cloud</p>
                           <p className="mt-1 text-sm font-semibold text-card-foreground">
-                            {formatInteger(centerDetail.orders_today || null)}
+                            {formatInteger(ordersComparison?.cloud_orders_today ?? null)}
                           </p>
                         </div>
 
@@ -606,6 +613,7 @@ const MonitoringPage = () => {
                       </div>
                     </CardContent>
                   </Card>
+                  <OrdersComparisonPanel data={ordersComparison} loading={comparingOrders} error={comparisonError} onRefresh={()=>refreshComparison()}/>
                 </TabsContent>
 
                 <TabsContent value="replication" className="space-y-4">
@@ -660,7 +668,7 @@ const MonitoringPage = () => {
                               <p
                                 className={cn(
                                   "text-lg font-bold",
-                                  (centerDetail.replication.seconds_behind ?? 999) <= 5
+                                  centerDetail.replication.seconds_behind == null ? "text-muted-foreground" : centerDetail.replication.seconds_behind <= 5
                                     ? "text-success"
                                     : (centerDetail.replication.seconds_behind ?? 999) <= 30
                                     ? "text-warning"
