@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.core.database import get_db
@@ -79,3 +79,92 @@ def backup_inventory(db: Session = Depends(get_db)):
     return {"centers":result,"nightly_enabled":settings.enable_nightly_backups,
             "export_enabled":settings.enable_database_exports,
             "nightly_schedule":settings.nightly_backup_time,"timezone":settings.report_timezone}
+
+
+@router.post("/export")
+def export_database(request: Request, center_id: str, db: Session = Depends(get_db)):
+    """Generate a private, unique, compressed dump for one registered clinic.
+    A separate dedicated MySQL client option file is required. Never use root.
+    """
+    import os
+    import re
+    import stat
+    import shutil
+    import subprocess
+    import tempfile
+    import uuid
+    from pathlib import Path
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+    from app.core.config import settings
+    if not settings.enable_database_exports:
+        raise HTTPException(503, "Database exports are disabled")
+    if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
+        raise HTTPException(503, "Monitoring database unavailable")
+    center = db.execute(text("SELECT id,name,database_name FROM health_centers WHERE id=:id"),{"id":center_id}).mappings().first()
+    if not center:
+        raise HTTPException(404,"Health center not found")
+    name = center["database_name"]
+    if not re.fullmatch(r"[A-Za-z0-9_]+",name or "") or name.lower() in {"mysql","sys","performance_schema","information_schema","central_monitoring"}:
+        raise HTTPException(400,"Database not eligible")
+    config = Path(os.environ.get("MEDISOFT_EXPORT_MY_CNF","/etc/medisoft-v4/export.cnf"))
+    try:
+        st = config.stat()
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or config.is_symlink():
+            raise ValueError()
+        if not os.access(config,os.R_OK):
+            raise ValueError()
+        root = Path(settings.export_dir)
+        if root.is_symlink() or not root.is_dir() or root.stat().st_mode & 0o077:
+            raise ValueError()
+        if shutil.disk_usage(root).free < 2*1024**3:
+            raise HTTPException(507,"Insufficient free disk space")
+    except (OSError,ValueError):
+        raise HTTPException(503,"Private export directory or dedicated credentials not configured")
+    import fcntl
+    lock = None
+    work = None
+    def cleanup():
+        if work:
+            shutil.rmtree(work,ignore_errors=True)
+    def audit(outcome,details):
+        db.execute(text("INSERT INTO audit_logs(action,target_type,target_id,target_name,actor,outcome,details,created_at) VALUES ('database_export','health_center',:id,:name,:actor,:outcome,:details,UTC_TIMESTAMP())"),{"id":center_id,"name":name,"actor":request.state.actor_id,"outcome":outcome,"details":details})
+        db.commit()
+    try:
+        lock = open(root / ".export.lock","a")
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise HTTPException(409,"Another database export is being prepared")
+        audit("pending","Export requested")
+        work = Path(tempfile.mkdtemp(prefix="export-",dir=root))
+        dest = work / (name+".sql.zst")
+        # Fixed argument vector; no shell, no credentials in argv.
+        with open(work/"dump.stderr","wb") as err:
+            dump = subprocess.Popen(["mysqldump","--defaults-extra-file="+str(config),"--single-transaction","--quick","--routines","--triggers","--events","--hex-blob","--no-tablespaces","--set-gtid-purged=OFF",name],stdout=subprocess.PIPE,stderr=err)
+            try:
+                zipped = subprocess.run(["zstd","-q","-T1","-6","-o",str(dest)],stdin=dump.stdout,stderr=err,timeout=600)
+                dump.stdout.close()
+                if dump.wait(timeout=15) or zipped.returncode:
+                    raise RuntimeError("Dump or compression failed")
+            finally:
+                if dump.poll() is None:
+                    dump.kill()
+                    dump.wait()
+        subprocess.run(["zstd","-q","-t",str(dest)],check=True,timeout=120)
+        if dest.stat().st_size == 0:
+            raise RuntimeError("Empty archive")
+        audit("success","Compressed dump verified; download response prepared")
+        return FileResponse(dest,media_type="application/octet-stream",filename=name+".sql.zst",headers={"Cache-Control":"no-store"},background=BackgroundTask(cleanup))
+    except HTTPException:
+        cleanup()
+        raise
+    except Exception:
+        cleanup()
+        db.rollback()
+        audit("failure","Export generation failed")
+        raise HTTPException(500,"Database export failed; verify dedicated account permissions and server tools")
+    finally:
+        if lock:
+            lock.close()
