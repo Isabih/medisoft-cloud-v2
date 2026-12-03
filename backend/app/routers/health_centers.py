@@ -293,10 +293,10 @@ def list_health_centers(db: Session = Depends(get_db)):
             local = db.execute(text("""
                 SELECT *
                 FROM source_agent_reports
-                WHERE foss_id = :foss_id
+                WHERE foss_id = :foss_id AND db_name = :database AND channel_name = :channel
                 ORDER BY id DESC
                 LIMIT 1
-            """), {"foss_id": foss_id}).mappings().first()
+            """), {"foss_id": foss_id,"database":c["database_name"],"channel":c["replication_channel"]}).mappings().first()
 
             cloud = db.execute(text("""
                 SELECT *
@@ -324,7 +324,7 @@ def list_health_centers(db: Session = Depends(get_db)):
             cloud = {}
         # Prefer live agent values, then cloud/integrity values, then registered fallback.
         c["status"] = c.get("status") or "offline"
-        c["internet_status"] = "unknown"
+        c["internet_status"] = local.get("internet_status", "unknown") if fresh else "unknown"
         c["mysql_status"] = local.get("mysql_status", "unknown") if fresh else "unknown"
         c["cloud_connection"] = "online" if fresh else "unknown"
 
@@ -347,7 +347,15 @@ def list_health_centers(db: Session = Depends(get_db)):
         c["cloud_size_mb"] = cloud_size
         c["local_table_count"] = local.get("local_table_count")
         c["cloud_table_count"] = cloud.get("cloud_table_count")
-        c["local_rows_count"] = None
+        c["local_rows_count"] = local.get("local_rows_count") if fresh and local.get("telemetry_revision") == 2 else None
+        c["telemetry_fresh"] = fresh
+        c["internet_status_basis"] = "agent_reported"
+        for field in ("hostname","vpn_status","disk_total_gb","disk_free_gb","orders_estimated_rows","orders_size_mb","source_peer_ip","reported_latest_data_time","source_config_ok","connected_replicas","replica_hosts_json","sent_at"):
+            c[field] = local.get(field) if fresh and local.get("telemetry_revision") == 2 else None
+        c["local_table_count"] = local.get("local_table_count") if fresh and local.get("telemetry_revision") == 2 else None
+        if c.get("sent_at"):
+            c["sent_at"] = c["sent_at"].replace(tzinfo=timezone.utc).isoformat()
+
         c["cloud_rows_count"] = None
         c["rows_difference"] = integrity.get("rows_difference")
         c["size_difference_mb"] = integrity.get("size_difference_mb")
