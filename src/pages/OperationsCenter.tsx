@@ -76,12 +76,14 @@ export default function OperationsCenter() {
     finally {setExporting(null);}
   }
   async function saveFile(path:string,name:string) {
+    if (window.location.protocol !== "https:") throw new Error("HTTPS required");
     const r=await api.get(path,{responseType:"blob",timeout:750000});
     const url=URL.createObjectURL(r.data);
     const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }
   async function downloadExport(c:any) {
+    if (window.location.protocol !== "https:") {setExportError("HTTPS is required before exporting confidential data.");return;}
     if (!ready[c.id]) {setSelectedExport(c);return;}
     setExporting(c.id);
     try {await saveFile("/backups/export/"+ready[c.id],c.database_name+".sql.zst");setReady(old=>{const next={...old};delete next[c.id];return next;});}
