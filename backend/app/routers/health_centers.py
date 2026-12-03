@@ -781,3 +781,20 @@ def edit_contacts(center_id: str, payload: ContactEdit, request: Request, db: Se
     db.execute(text("INSERT INTO audit_logs(action,target_type,target_id,target_name,actor,outcome,details,created_at) VALUES ('edit_contacts','health_center',:id,:name,:actor,'success',:details,UTC_TIMESTAMP())"),{"id":center_id,"name":center["name"],"actor":request.state.actor_id,"details":"Fields changed: "+", ".join(fields)})
     db.commit()
     return {"ok":True}
+
+
+@router.get("/{center_id}/orders-comparison")
+def get_orders_comparison(center_id: str, db: Session = Depends(get_db)):
+    from app.services.orders_comparison_safe import compare_orders
+    if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
+        raise HTTPException(503,"Monitoring database unavailable")
+    for center in list_health_centers(db):
+        if center["id"] == center_id:
+            result = compare_orders(db, center)
+            result.update({"replication":center.get("replication"),
+                           "local_received_at":center.get("agent_last_report"),
+                           "local_internet":center.get("internet_status"),
+                           "local_vpn":center.get("vpn_status"),
+                           "local_orders_today":None})
+            return result
+    raise HTTPException(404,"Health center not found")
