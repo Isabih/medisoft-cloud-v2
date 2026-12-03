@@ -23,8 +23,18 @@ def collect():
         """)).mappings().all()
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         states = {"ON":"Yes","OFF":"No","CONNECTING":"Connecting"}
+        from app.services.replica_diagnosis import replica_status
+        reports = []
         for r in rows:
-            db.add(CloudReplicaReport(foss_id=r["foss_id"],db_name=r["database_name"],channel_name=r["replication_channel"],source_host=r["source_host"],health_center_id=r["id"],health_center_name=r["name"],io_running=states.get(r["io_state"],"Unknown"),sql_running=states.get(r["sql_state"],"Unknown"),last_io_error=r["io_error"],checked_at=now,collected_at=now,created_at=now))
+            snapshot = replica_status(db, r['replication_channel'])
+            f = snapshot.get('fields', {})
+            if f.get('Source_Host') != r['source_host']:
+                f = {}
+            io = f.get('Replica_IO_Running') or states.get(r['io_state'],'Unknown')
+            sql = f.get('Replica_SQL_Running') or states.get(r['sql_state'],'Unknown')
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            reports.append(CloudReplicaReport(foss_id=r["foss_id"],db_name=r["database_name"],channel_name=r["replication_channel"],source_host=r["source_host"],health_center_id=r["id"],health_center_name=r["name"],io_running=io,sql_running=sql,last_io_error=f.get("Last_IO_Error",r["io_error"]),last_sql_error=f.get("Last_SQL_Error"),seconds_behind=f.get("Seconds_Behind_Source"),checked_at=now,collected_at=now,created_at=now))
+        db.add_all(reports)
         db.commit()
         return len(rows)
 
@@ -40,4 +50,4 @@ if __name__ == "__main__":
                 raise
         if "--once" in sys.argv:
             break
-        time.sleep(30)
+        time.sleep(15)
