@@ -15,7 +15,7 @@ def compare_orders(db, center):
             "cloud_status":"unknown","cloud_orders_estimate":None,"cloud_orders_exact":None,
             "cloud_orders_today":None,"cloud_orders_mb":None,"columns":[],"indexes":[],
             "count_similarity_percent":None,"estimated_difference":None,"cloud_orders_tables":None,
-            "comparison_status":"unverified","today_reason":"Configure confirmed transaction date column and timezone"}
+            "comparison_status":"unverified","metadata_reason":None,"exact_reason":"Exact cloud count is disabled to protect replication performance","today_reason":"Configure confirmed transaction date column and timezone"}
     if not re.fullmatch(r"[A-Za-z0-9_]+",name or "") or name.lower() in {"mysql","sys","information_schema","performance_schema","central_monitoring"}:
         return result
     try:
@@ -27,7 +27,10 @@ def compare_orders(db, center):
         meta=db.execute(text("SELECT TABLE_ROWS AS n,(DATA_LENGTH+INDEX_LENGTH)/1048576 AS mb FROM information_schema.TABLES WHERE TABLE_SCHEMA=:s AND TABLE_NAME='orders'"),{"s":name}).mappings().first()
         if not meta:
             result["comparison_status"]="metadata_unavailable"
+            result["metadata_reason"]="Cloud orders metadata is not visible to the monitoring account, or the registered orders table does not exist. Verify the exact schema and scoped privileges."
+            result["today_reason"]="Daily count unavailable until orders metadata is accessible"
             return result
+        result["comparison_status"]="estimated_only"
         result["cloud_orders_tables"]=1
         result["cloud_orders_estimate"]=int(meta["n"]) if meta["n"] is not None else None
         result["cloud_orders_mb"]=float(meta["mb"]) if meta["mb"] is not None else None
@@ -38,9 +41,14 @@ def compare_orders(db, center):
         # Exact cloud count only when explicitly requested by server configuration.
         if os.getenv("MEDISOFT_ORDERS_EXACT_COUNT","false").lower()=="true":
             result["cloud_orders_exact"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders`")).scalar()
+            result["exact_reason"]="Measured cloud count"
         date_col=os.getenv("MEDISOFT_ORDERS_DATE_COLUMN","")
         basis=os.getenv("MEDISOFT_ORDERS_DATE_BASIS","")
         valid={r["COLUMN_NAME"]:r["DATA_TYPE"] for r in rows}
+        leading_indexes={r["COLUMN_NAME"] for r in result["indexes"] if r["SEQ_IN_INDEX"]==1}
+        if date_col and date_col not in leading_indexes:
+            result["today_reason"]="Daily count requires a confirmed leading date index; no expensive table scan performed"
+            return result
         if re.fullmatch(r"[A-Za-z0-9_]+",date_col) and valid.get(date_col) in ("date","datetime","timestamp") and basis in ("UTC","Africa/Kigali"):
             from zoneinfo import ZoneInfo
             day=now.astimezone(ZoneInfo("Africa/Kigali")).date()
@@ -52,7 +60,7 @@ def compare_orders(db, center):
                 if valid[date_col]=="timestamp":
                     # Convert explicitly using the current SQL session timezone.
                     lo,hi=start.astimezone(timezone.utc).replace(tzinfo=None),end.astimezone(timezone.utc).replace(tzinfo=None)
-                    result["cloud_orders_today"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders` WHERE UNIX_TIMESTAMP(`{date_col}`) >= :lo AND UNIX_TIMESTAMP(`{date_col}`) < :hi"),{"lo":start.timestamp(),"hi":end.timestamp()}).scalar()
+                    result["cloud_orders_today"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders` WHERE `{date_col}` >= FROM_UNIXTIME(:lo) AND `{date_col}` < FROM_UNIXTIME(:hi)"),{"lo":start.timestamp(),"hi":end.timestamp()}).scalar()
                     result["today_reason"]="Cloud replica, Kigali calendar day"
                     return result
                 zone=ZoneInfo(basis)
@@ -62,4 +70,8 @@ def compare_orders(db, center):
     except SQLAlchemyError:
         db.rollback()
         result["today_reason"]="Orders query unavailable or timed out; verify scoped permissions"
+        if result["cloud_orders_exact"] is None:
+            result["exact_reason"]="Exact count unavailable or not enabled"
+        if result["cloud_orders_tables"] is None:
+            result["metadata_reason"]="Cloud metadata query failed; verify monitoring account access"
     return result
