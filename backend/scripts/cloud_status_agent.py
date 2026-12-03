@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +28,9 @@ def internet_probe():
             with urllib.request.urlopen(url, timeout=4) as response:
                 if 200 <= response.status < 300:
                     return "online"
+        except urllib.error.HTTPError:
+            # A verified HTTPS response proves outbound connectivity even if HTTP is rejected.
+            return "online"
         except (OSError, ValueError):
             continue
     return "unverified"
@@ -43,6 +47,7 @@ def collect():
         "ram_free_gb": round(memory.available / 1024**3, 2),
         "disk_usage": round(disk.used / disk.total * 100, 2),
         "disk_total_gb": round(disk.total / 1024**3, 2),
+        "disk_used_gb": round(disk.used / 1024**3, 2),
         "disk_free_gb": round(disk.free / 1024**3, 2),
         "uptime_seconds": int(time.time() - psutil.boot_time()),
         "load_average": list(os.getloadavg()),
