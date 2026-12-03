@@ -57,6 +57,9 @@ const healthTone = (score: number) => {
 
 export default function OperationsCenter() {
   const [search, setSearch] = useState("");
+  const [province,setProvince]=useState("");
+  const [district,setDistrict]=useState("");
+  const [mapSearch,setMapSearch]=useState("");
   const [channelFilter,setChannelFilter] = useState("all");
   const [view,setView] = useState<"map"|"backups"|"channels"|"exports">("map");
   const [diagnosticChannel,setDiagnosticChannel] = useState<string|null>(null);
@@ -130,9 +133,12 @@ export default function OperationsCenter() {
   const scored = [...centers]
     .map((c) => ({ ...c, score: Number(c.health_score ?? 0) }))
     .sort((a, b) => a.score - b.score);
-  const worst = scored.filter(c=>c.status !== "online").slice(0, 6);
+  const worst = scored.filter(c=>c.status !== "online" && (!province||c.province===province) && (!district||c.district===district) && c.name.toLowerCase().includes(mapSearch.toLowerCase())).slice(0, 6);
 
-  const withCoords = points.filter((p) => p.latitude != null && p.longitude != null).length;
+  const provinces=Array.from(new Set(points.map(p=>p.province).filter(Boolean))).sort();
+  const districts=Array.from(new Set(points.filter(p=>!province||p.province===province).map(p=>p.district).filter(Boolean))).sort();
+  const regionPoints=points.filter(p=>(!province||p.province===province)&&(!district||p.district===district)&&p.name.toLowerCase().includes(mapSearch.toLowerCase())).sort((a,b)=>String(a.province??"").localeCompare(String(b.province??""))||String(a.district??"").localeCompare(String(b.district??""))||a.name.localeCompare(b.name));
+  const withCoords = regionPoints.filter(p=>p.latitude!=null&&p.longitude!=null&&Number.isFinite(Number(p.latitude))&&Number.isFinite(Number(p.longitude))&&Number(p.latitude)>=-3&&Number(p.latitude)<=-1&&Number(p.longitude)>=28&&Number(p.longitude)<=31).length;
 
   return (
     <DashboardLayout>
@@ -246,14 +252,23 @@ export default function OperationsCenter() {
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-base">Rwanda health map</CardTitle>
             <span className="text-xs text-muted-foreground">
-              {withCoords}/{points.length} centers geolocated
+              {withCoords}/{regionPoints.length} centers geolocated
             </span>
           </CardHeader>
           <CardContent>
-            <RwandaMap points={points} />
+            <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="text-xs font-semibold">Province<select className="mt-1 block w-full rounded-lg border bg-background p-2 text-sm" value={province} onChange={e=>{setProvince(e.target.value);setDistrict("");}}><option value="">All provinces</option>{provinces.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
+              <label className="text-xs font-semibold">District<select className="mt-1 block w-full rounded-lg border bg-background p-2 text-sm" value={district} onChange={e=>setDistrict(e.target.value)}><option value="">All districts</option>{districts.map(d=><option key={d} value={d}>{d}</option>)}</select></label>
+              <label className="text-xs font-semibold">Health center<input className="mt-1 block w-full rounded-lg border bg-background p-2 text-sm" value={mapSearch} onChange={e=>setMapSearch(e.target.value)} placeholder="Search by name"/></label>
+              <button className="self-end rounded-lg border p-2 text-sm" onClick={()=>{setProvince("");setDistrict("");setMapSearch("");}}>Reset filters</button>
+            </div>
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <RwandaMap points={regionPoints} province={province} district={district} height={520}/>
+              <div className="rounded-xl border overflow-auto max-h-[520px]"><div className="sticky top-0 bg-muted p-3 font-semibold text-sm">{regionPoints.length} facilities · {district||province||"Rwanda"}</div>{regionPoints.map(p=><div key={p.id} className="border-t p-3"><div className="flex justify-between gap-2"><Link to={"/health-centers/"+p.id} className="font-semibold text-sm hover:underline">{p.name}</Link><span className="text-xs capitalize">{p.health_status}</span></div><p className="text-xs text-muted-foreground">{p.province} · {p.district}</p><p className="mt-1 text-xs">IO {p.io_running??"?"} · SQL {p.sql_running??"?"} · Lag {p.seconds_behind==null?"Unknown":p.seconds_behind+"s"}</p><Link className="text-xs text-primary underline" to={"/monitoring?center="+p.id}>Monitoring</Link></div>)}{!regionPoints.length&&<p className="p-4 text-sm text-muted-foreground">No registered facilities match.</p>}</div>
+            </div>
             {withCoords === 0 && (
               <p className="mt-3 text-sm text-muted-foreground">
-                No latitude/longitude set on any health center yet. Add coordinates in{" "}
+                No valid coordinates in the selected results. Add coordinates in{" "}
                 <Link className="underline" to="/health-centers/register">Register Health Center</Link>{" "}
                 or edit an existing center.
               </p>
