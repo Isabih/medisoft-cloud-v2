@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     enable_database_exports: bool = False
     enable_export_cleanup: bool = False
     enable_daily_email_report: bool = False
+    enable_local_ai: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",
