@@ -143,6 +143,9 @@ def channel_diagnosis(channel: str, db: Session = Depends(get_db)):
             add("Source MySQL TCP port","unverified","Connection failed or timed out")
     except (ValueError,TypeError):
         add("Network probes","unknown","Only configured Tailscale IPv4 MySQL port 3306 is eligible")
+    from app.services.replica_diagnosis import replica_status, analyze
+    snapshot=replica_status(db,channel)
+    fields=snapshot.get("fields",{})
     code=row.get("io_error_number")
     if row["io_thread"]=="ON":
         reason="Receiver currently running; historical errors may no longer apply."
@@ -162,4 +165,13 @@ def channel_diagnosis(channel: str, db: Session = Depends(get_db)):
     else:
         reason="Source connectivity could not be verified; a VPN, routing, firewall or local service issue remains possible."
         solution="Check source Tailscale status and local MySQL service, then repeat the TCP and VPN probes."
-    return {"channel":channel,"checked_at":datetime.now(timezone.utc).isoformat(),"checks":checks,"io_thread":row["io_thread"],"sql_thread":row["sql_thread"],"io_error":row["io_error"],"io_error_number":code,"reason":reason,"solution":solution}
+    analysis=analyze(row,snapshot,checks)
+    return {"channel":channel,"checked_at":datetime.now(timezone.utc).isoformat(),
+            "checks":checks,"io_thread":fields.get("Replica_IO_Running") or row["io_thread"],
+            "sql_thread":fields.get("Replica_SQL_Running") or row["sql_thread"],
+            "io_error":fields.get("Last_IO_Error") or row["io_error"],
+            "sql_error":fields.get("Last_SQL_Error"),
+            "io_error_number":fields.get("Last_IO_Errno",code),
+            "seconds_behind":fields.get("Seconds_Behind_Source"),
+            "snapshot":snapshot,"analysis":analysis,"reason":analysis["reason"],
+            "solution":" ".join(analysis["actions"])}
