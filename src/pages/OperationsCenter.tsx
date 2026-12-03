@@ -57,6 +57,7 @@ const healthTone = (score: number) => {
 
 export default function OperationsCenter() {
   const [search, setSearch] = useState("");
+  const [channelFilter,setChannelFilter] = useState("all");
   const [view,setView] = useState<"map"|"backups"|"channels">("map");
   const [exporting,setExporting] = useState<string|null>(null);
   const [exportError,setExportError] = useState("");
@@ -97,7 +98,7 @@ export default function OperationsCenter() {
     enabled: false, retry: false,
   });
   const channels: any[] = scan.data?.channels ?? [];
-  const visible = channels.filter(c => [c.channel_name,c.source_host,c.io_thread,c.sql_thread].join(" ").toLowerCase().includes(search.toLowerCase()));
+  const visible = channels.filter(c => [c.channel_name,c.source_host,c.io_thread,c.sql_thread].join(" ").toLowerCase().includes(search.toLowerCase()) && (channelFilter==="all" || (channelFilter==="running" && c.io_thread==="ON" && c.sql_thread==="ON") || (channelFilter==="issues" && (c.io_thread!=="ON" || c.sql_thread!=="ON")) || (channelFilter==="registered" && c.registered)));
   const inventory = useQuery({
     queryKey: ["backup-inventory"],
     queryFn: async () => (await api.get("/backups/inventory")).data,
@@ -142,21 +143,26 @@ export default function OperationsCenter() {
         <div className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
           {(["map","backups","channels"] as const).map(v=><button key={v} className={cn("rounded-lg px-4 py-2 text-sm font-semibold",view===v?"bg-primary text-primary-foreground":"hover:bg-muted")} onClick={()=>setView(v)}>{v==="map"?"Rwanda health centers":v==="backups"?"Backup management":"Replication channels"}</button>)}
         </div>
-        {view==="channels" && (<Card>
-          <CardHeader><CardTitle>All MySQL replication channels</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground" disabled={scan.isFetching} onClick={() => scan.refetch()}>{scan.isFetching ? "Checking..." : "Check All Channels"}</button>
-              <input className="rounded-md border bg-background px-3 py-2" placeholder="Search channel, IP or status" value={search} onChange={e=>setSearch(e.target.value)} />
+        {view==="channels" && <Card className="rounded-2xl shadow-sm">
+          <CardHeader><CardTitle className="flex items-center gap-2"><Database className="h-5 w-5 text-primary"/> Replication channel inventory</CardTitle><p className="text-sm text-muted-foreground">Live MySQL receiver and applier states across all configured channels.</p></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Stat title="Total channels" value={scan.data?channels.length:"—"} icon={<Database className="h-5 w-5"/>}/>
+              <Stat title="Both threads ON" value={scan.data?channels.filter(c=>c.io_thread==="ON"&&c.sql_thread==="ON").length:"—"} tone="success" icon={<CheckCircle2 className="h-5 w-5"/>}/>
+              <Stat title="IO connecting" value={scan.data?channels.filter(c=>c.io_thread==="CONNECTING").length:"—"} tone="warning" icon={<Activity className="h-5 w-5"/>}/>
+              <Stat title="SQL stopped" value={scan.data?channels.filter(c=>c.sql_thread==="OFF").length:"—"} tone="danger" icon={<XCircle className="h-5 w-5"/>}/>
             </div>
-            {scan.isError && <p className="text-destructive">Inspection failed. Check backend logs and monitoring account permissions.</p>}
-            {scan.data && <p className="text-sm">Total: {channels.length} · Both ON: {channels.filter(c=>c.io_thread==="ON" && c.sql_thread==="ON").length} · IO connecting: {channels.filter(c=>c.io_thread==="CONNECTING").length} · SQL stopped: {channels.filter(c=>c.sql_thread==="OFF").length} · Checked {new Date(scan.data.checked_at).toLocaleString("en-GB",{timeZone:"Africa/Kigali"})}</p>}
-            <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Channel","Source","IO","SQL","Registered","IO error","Diagnosis","Action"].map(h=><th className="p-2 text-left" key={h}>{h}</th>)}</tr></thead><tbody>
-            {visible.map(c=><tr className="border-t" key={c.channel_name}><td className="p-2 font-mono">{c.channel_name}</td><td className="p-2">{c.source_host}:{c.source_port}</td><td className="p-2">{c.io_thread ?? "Unknown"}</td><td className="p-2">{c.sql_thread ?? "Unknown"}</td><td className="p-2">{c.registered?"Yes":"No"}</td><td className="p-2 max-w-sm break-words">{c.io_error || "—"}</td><td className="p-2">{c.diagnosis}</td><td className="p-2">{c.center_id && <Link className="text-primary underline" to={`/monitoring?center=${c.center_id}`}>Monitoring</Link>}</td></tr>)}
-            </tbody></table></div>
-            {!scan.data && !scan.isError && <p className="text-muted-foreground text-sm">Click Check All Channels to read live MySQL thread states.</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60" disabled={scan.isFetching} onClick={()=>scan.refetch()}>{scan.isFetching?"Checking…":"Check All Channels"}</button>
+              <input className="min-w-[240px] flex-1 rounded-lg border bg-background px-3 py-2 text-sm" placeholder="Search channel, source IP or status" value={search} onChange={e=>setSearch(e.target.value)}/>
+              <select className="rounded-lg border bg-background px-3 py-2 text-sm" value={channelFilter} onChange={e=>setChannelFilter(e.target.value)}><option value="all">All channels</option><option value="running">Both threads ON</option><option value="issues">Needs attention</option><option value="registered">Registered only</option></select>
+            </div>
+            {scan.isError && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">Inspection failed. Verify monitoring account permissions.</p>}
+            {scan.data && <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>Showing {visible.length} of {channels.length} channels</span><span>Last checked: {new Date(scan.data.checked_at).toLocaleString("en-GB",{timeZone:"Africa/Kigali"})} CAT</span></div>}
+            <div className="overflow-auto rounded-xl border max-h-[640px]"><table className="w-full text-sm"><thead className="sticky top-0 z-10 bg-muted"><tr>{["Channel / source","IO thread","SQL thread","Registration","Diagnosis / errors","Action"].map(h=><th key={h} className="whitespace-nowrap p-3 text-left font-semibold">{h}</th>)}</tr></thead><tbody>{visible.map(c=><tr key={c.channel_name} className="border-t align-top hover:bg-muted/30"><td className="p-3"><div className="font-semibold">{c.channel_name}</div><div className="font-mono text-xs text-muted-foreground">{c.source_host}:{c.source_port}</div></td>{[c.io_thread,c.sql_thread].map((v,i)=><td key={i} className="p-3"><span className={cn("inline-flex rounded-full px-2 py-1 text-xs font-semibold",v==="ON"?"bg-success/10 text-success":v==="OFF"?"bg-destructive/10 text-destructive":"bg-warning/10 text-warning")}>{v??"Unknown"}</span></td>)}<td className="p-3 text-xs">{c.registered?"Registered":"Not registered"}</td><td className="p-3 max-w-md"><p className="text-xs">{c.diagnosis}</p>{c.io_error&&<details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer text-warning">View IO error</summary><p className="mt-2 break-words font-mono">{c.io_error}</p></details>}</td><td className="p-3">{c.center_id?<Link className="inline-flex rounded-md border px-3 py-1.5 text-xs font-semibold text-primary hover:bg-muted" to={`/monitoring?center=${c.center_id}`}>Monitoring</Link>:<span className="text-xs text-muted-foreground">Not registered</span>}</td></tr>)}</tbody></table></div>
+            {!visible.length && <p className="py-4 text-center text-sm text-muted-foreground">{scan.data?"No matching channels":"Run Check All Channels to load live results."}</p>}
           </CardContent>
-        </Card>)}
+        </Card>}
         {view==="backups" && <Card>
           <CardHeader><CardTitle>Backup management</CardTitle></CardHeader>
           <CardContent className="space-y-4">
