@@ -99,7 +99,7 @@ const StatusPill = ({
 }) => {
   const v = String(value ?? "unknown").toLowerCase();
   const isGood = v === "online" || v === "healthy" || v === "connected";
-  const isWarn = v === "warning" || v === "degraded" || v === "partial";
+  const isWarn = v === "warning" || v === "degraded" || v === "partial" || v === "unknown" || v === "unverified";
 
   return (
     <div className="flex items-center justify-between rounded-xl border bg-muted/20 px-3 py-2">
@@ -121,7 +121,7 @@ const StatusPill = ({
         ) : (
           <XCircle className="h-3.5 w-3.5" />
         )}
-        {value}
+        {v === "unknown" || v === "unverified" ? "Unverified" : value}
       </span>
     </div>
   );
