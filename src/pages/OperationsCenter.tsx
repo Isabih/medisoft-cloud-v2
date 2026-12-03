@@ -58,6 +58,16 @@ const healthTone = (score: number) => {
 export default function OperationsCenter() {
   const [search, setSearch] = useState("");
   const [view,setView] = useState<"map"|"backups"|"channels">("map");
+  const [exporting,setExporting] = useState<string|null>(null);
+  const [exportError,setExportError] = useState("");
+  async function downloadExport(c:any) {
+    if (!window.confirm("Export the complete clinic database? This file contains confidential health information. Save it securely.")) return;
+    setExporting(c.id);setExportError("");
+    try {
+      const r=await api.post("/backups/export",null,{params:{center_id:c.id},responseType:"blob",timeout:750000});
+      const url=URL.createObjectURL(r.data);const a=document.createElement("a");a.href=url;a.download=c.database_name+".sql.zst";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    } catch(e:any) {setExportError("Export failed. Check export configuration, permissions and backend logs.");} finally {setExporting(null);}
+  }
   const [kind,setKind] = useState<"hourly"|"nightly">("hourly");
   const scan = useQuery({
     queryKey: ["all-replication-channels"],
@@ -132,8 +142,9 @@ export default function OperationsCenter() {
               <button className="rounded-lg border px-4 py-2" onClick={()=>inventory.refetch()}>Refresh</button>
               <span className="text-sm text-muted-foreground">{kind==="nightly"?"Schedule: "+(inventory.data?.nightly_schedule ?? "—")+" CAT · "+(inventory.data?.nightly_enabled?"Configured":"Disabled"):"Expected every 60 minutes"}</span>
             </div>
+            {exportError && <p className="text-destructive">{exportError}</p>}
             {inventory.isError && <p className="text-destructive">Inventory unavailable.</p>}
-            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr>{["Health center","Database","Status","Latest file","Size","Age","Actions"].map(h=><th key={h} className="p-3 text-left font-semibold whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=>{const b=c[kind];return <tr key={c.id} className="border-t hover:bg-muted/30"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{b?.status==="found_unverified"?(b.age_minutes>(kind==="hourly"?90:1500)?"Stale · unverified":"Found · unverified"):b?.status==="unavailable"?"Access unavailable":b?.status==="missing"?"Missing":"Unknown"}</td><td className="p-3 text-xs">{b?.filename??"—"}</td><td className="p-3 whitespace-nowrap">{b?.size_mb==null?"—":b.size_mb+" MB"}</td><td className="p-3 whitespace-nowrap">{b?.age_minutes==null?"—":b.age_minutes<60?Math.round(b.age_minutes)+" min":(b.age_minutes/60).toFixed(1)+" h"}</td><td className="p-3"><Link className="text-primary underline" to={`/monitoring?center=${c.id}`}>Monitoring</Link><div className="text-xs text-muted-foreground">Download not enabled</div></td></tr>})}</tbody></table></div>
+            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr>{["Health center","Database","Status","Latest file","Size","Age","Actions"].map(h=><th key={h} className="p-3 text-left font-semibold whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=>{const b=c[kind];return <tr key={c.id} className="border-t hover:bg-muted/30"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{b?.status==="found_unverified"?(b.age_minutes>(kind==="hourly"?90:1500)?"Stale · unverified":"Found · unverified"):b?.status==="unavailable"?"Access unavailable":b?.status==="missing"?"Missing":"Unknown"}</td><td className="p-3 text-xs">{b?.filename??"—"}</td><td className="p-3 whitespace-nowrap">{b?.size_mb==null?"—":b.size_mb+" MB"}</td><td className="p-3 whitespace-nowrap">{b?.age_minutes==null?"—":b.age_minutes<60?Math.round(b.age_minutes)+" min":(b.age_minutes/60).toFixed(1)+" h"}</td><td className="p-3"><Link className="text-primary underline" to={`/monitoring?center=${c.id}`}>Monitoring</Link><div className="mt-2"><button className="rounded-md border px-3 py-1 text-xs font-semibold disabled:opacity-50" disabled={!inventory.data?.export_enabled || exporting!==null} onClick={()=>downloadExport(c)}>{exporting===c.id?"Preparing…":"Extract & download"}</button></div></td></tr>})}</tbody></table></div>
             <p className="text-xs text-muted-foreground">File discovery is not restore verification. Database extraction requires a configured export worker.</p>
           </CardContent>
         </Card>}
