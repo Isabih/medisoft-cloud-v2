@@ -46,6 +46,8 @@ def _check_routes(request: Request, required: List[str]) -> Dict[str, Any]:
 
 
 def _check_websocket(request: Request) -> Dict[str, Any]:
+    if not any(getattr(r, "path", "") == "/ws/monitor" for r in request.app.routes):
+        return {"ok": True, "status": "disabled", "optional": True, "message": "WebSocket not registered; dashboard uses HTTP polling"}
     try:
         from app.routers.websocket import manager  # type: ignore
 
@@ -106,11 +108,10 @@ def system_health_check(request: Request, db: Session = Depends(get_db)) -> Dict
         f"{prefix}/auth/login",
         f"{prefix}/dashboard/centers-live",
         f"{prefix}/health-centers",
-        f"{prefix}/hybrid/source-report",
-        f"{prefix}/installer/local-agent",
-        f"{prefix}/audit/logs",
-        f"{prefix}/sms/logs",
-        "/ws/monitor",
+        f"{prefix}/operations/channels",
+        f"{prefix}/operations/channel-diagnosis",
+        f"{prefix}/backups/inventory",
+        f"{prefix}/system/health-check",
     ]
 
     checks = {
