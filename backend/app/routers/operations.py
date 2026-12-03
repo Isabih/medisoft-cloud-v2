@@ -86,3 +86,80 @@ def inspect_channels(db: Session = Depends(get_db)):
         result.append({**r,"registered":bool(match),"center_id":match["id"] if match else None,
                        "diagnosis":diagnosis,"seconds_behind":None})
     return {"checked_at":datetime.now(timezone.utc).isoformat(),"channels":result}
+
+
+@router.get("/channel-diagnosis")
+def channel_diagnosis(channel: str, db: Session = Depends(get_db)):
+    """Read-only diagnostics against the configured source, never a caller-supplied host."""
+    import ipaddress
+    import socket
+    import subprocess
+    import time
+    from datetime import datetime, timezone
+    from fastapi import HTTPException
+    if len(channel)>128 or db.execute(text("SELECT DATABASE()")).scalar()!="central_monitoring":
+        raise HTTPException(400,"Invalid inspection request")
+    rows=inspect_channels(db)["channels"]
+    row=next((r for r in rows if r["channel_name"]==channel),None)
+    if row is None:
+        raise HTTPException(404,"Channel not found")
+    checks=[]
+    def add(label,state,detail):
+        checks.append({"label":label,"state":state,"detail":detail})
+    add("Cloud MySQL","online","Performance schema query succeeded")
+    local=None
+    if row["center_id"]:
+        local=db.execute(text("""
+            SELECT r.mysql_status,r.internet_status,r.vpn_status,r.source_config_ok,r.connected_replicas,r.created_at
+            FROM source_agent_reports r JOIN health_centers h
+              ON r.foss_id=h.foss_id AND r.db_name=h.database_name AND r.channel_name=h.replication_channel
+            WHERE h.id=:id AND r.source_peer_ip=h.source_host
+              AND r.created_at >= UTC_TIMESTAMP()-INTERVAL 3 MINUTE
+              AND r.created_at <= UTC_TIMESTAMP()
+            ORDER BY r.id DESC LIMIT 1
+        """),{"id":row["center_id"]}).mappings().first()
+    for key,label in (("mysql_status","Local MySQL"),("internet_status","Local Internet"),("vpn_status","Local VPN")):
+        add(label,local[key] if local else "unknown","Fresh agent report" if local else "No fresh authenticated agent report")
+    add("Local source configuration","online" if local and local["source_config_ok"] else "unknown","Agent-reported configuration; not a replication login test")
+    vpn=tcp=False
+    try:
+        ip=ipaddress.IPv4Address(row["source_host"])
+        port=int(row["source_port"])
+        if ip not in ipaddress.IPv4Network("100.64.0.0/10") or port!=3306:
+            raise ValueError()
+        host=str(ip)
+        try:
+            p=subprocess.run(["tailscale","ping","--c=1","--timeout=3s",host],capture_output=True,timeout=5,text=True)
+            vpn=p.returncode==0
+            add("Cloud to source VPN","online" if vpn else "unverified","Tailscale ping succeeded" if vpn else "No successful Tailscale ping")
+        except (OSError,subprocess.TimeoutExpired):
+            add("Cloud to source VPN","unknown","Probe unavailable or timed out")
+        try:
+            t=time.monotonic()
+            with socket.create_connection((host,port),timeout=3):
+                tcp=True
+                add("Source MySQL TCP port","online",f"TCP accepted in {(time.monotonic()-t)*1000:.0f} ms; authentication not tested")
+        except OSError:
+            add("Source MySQL TCP port","unverified","Connection failed or timed out")
+    except (ValueError,TypeError):
+        add("Network probes","unknown","Only configured Tailscale IPv4 MySQL port 3306 is eligible")
+    code=row.get("io_error_number")
+    if row["io_thread"]=="ON":
+        reason="Receiver currently running; historical errors may no longer apply."
+        solution="Refresh and monitor measured lag; do not restart replication."
+    elif code in (1045,1130):
+        reason="MySQL reported an authentication or host authorization error."
+        solution="Verify replication account host grants, credentials and TLS policy on the source. Do not reset the channel."
+    elif code in (1236,1593):
+        reason="Replication source reported a binary-log or replication configuration error."
+        solution="Review source binary-log availability, GTID and channel configuration with the DBA before any recovery."
+    elif tcp:
+        reason="Source TCP port is reachable now, but the receiver has not established a replication session. Network reachability alone does not prove authentication or replication protocol success."
+        solution="Inspect the exact IO error and source MySQL logs, verify replication credentials, TLS settings and connection limits; allow the existing retry cycle to run."
+    elif vpn:
+        reason="VPN responds but the source MySQL TCP connection was not established."
+        solution="Verify MySQL listener, bind address and source firewall for the configured VPN IP and port."
+    else:
+        reason="Source connectivity could not be verified; a VPN, routing, firewall or local service issue remains possible."
+        solution="Check source Tailscale status and local MySQL service, then repeat the TCP and VPN probes."
+    return {"channel":channel,"checked_at":datetime.now(timezone.utc).isoformat(),"checks":checks,"io_thread":row["io_thread"],"sql_thread":row["sql_thread"],"io_error":row["io_error"],"io_error_number":code,"reason":reason,"solution":solution}
