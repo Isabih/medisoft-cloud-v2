@@ -167,7 +167,7 @@ const ResourceBlock = ({
 };
 
 const MonitoringPage = () => {
-  const [selectedCenterId, setSelectedCenterId] = useState<string>(() => readRememberedHealthCenter());
+  const [selectedCenterId, setSelectedCenterId] = useState<string>(() => new URLSearchParams(window.location.search).get("center") || readRememberedHealthCenter());
   const [searchTerm, setSearchTerm] = useState("");
 
   const {
@@ -492,7 +492,7 @@ const MonitoringPage = () => {
                             Rows
                           </p>
                           <p className="text-lg font-bold text-card-foreground">
-                            {formatInteger(centerDetail.rows_count || null)}
+                            {formatInteger(centerDetail.local_rows_count ?? centerDetail.rows_count ?? null)}
                           </p>
                         </div>
 
