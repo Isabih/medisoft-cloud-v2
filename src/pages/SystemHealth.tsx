@@ -26,10 +26,13 @@ const LABELS: Record<string, string> = {
 
 function StatusRow({ name, result }: { name: string; result: CheckResult }) {
   const ok = !!result.ok;
+  const disabled = result.status === "disabled";
   return (
     <div className="flex items-start justify-between gap-4 py-3 border-b border-border last:border-0">
       <div className="flex items-start gap-3 min-w-0">
-        {ok ? (
+        {disabled ? (
+          <Activity className="w-5 h-5 text-muted-foreground mt-0.5 shrink-0" />
+        ) : ok ? (
           <CheckCircle2 className="w-5 h-5 text-success mt-0.5 shrink-0" />
         ) : (
           <XCircle className="w-5 h-5 text-destructive mt-0.5 shrink-0" />
@@ -41,8 +44,8 @@ function StatusRow({ name, result }: { name: string; result: CheckResult }) {
           </pre>
         </div>
       </div>
-      <Badge variant={ok ? "default" : "destructive"} className="shrink-0">
-        {ok ? "OK" : "FAIL"}
+      <Badge variant={disabled ? "secondary" : ok ? "default" : "destructive"} className="shrink-0">
+        {disabled ? "DISABLED" : ok ? "OK" : "FAIL"}
       </Badge>
     </div>
   );
@@ -65,7 +68,7 @@ export default function SystemHealthPage() {
               System Health Check
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Verifies backend routes, WebSocket, and agent control connectivity after installation.
+              Verifies required monitoring routes and reports optional subsystem availability.
             </p>
             <p className="text-xs text-muted-foreground mt-1">
               API base URL: <code className="bg-muted px-1 rounded">{API_BASE_URL}</code>
