@@ -110,17 +110,18 @@ def channel_diagnosis(channel: str, db: Session = Depends(get_db)):
     local=None
     if row["center_id"]:
         local=db.execute(text("""
-            SELECT r.mysql_status,r.internet_status,r.vpn_status,r.source_config_ok,r.connected_replicas,r.created_at
+            SELECT r.mysql_status,r.internet_status,r.vpn_status,r.source_config_ok,r.connected_replicas,r.created_at, TIMESTAMPDIFF(SECOND,r.created_at,UTC_TIMESTAMP()) AS age_seconds
             FROM source_agent_reports r JOIN health_centers h
               ON r.foss_id=h.foss_id AND r.db_name=h.database_name AND r.channel_name=h.replication_channel
             WHERE h.id=:id AND r.source_peer_ip=h.source_host
-              AND r.created_at >= UTC_TIMESTAMP()-INTERVAL 3 MINUTE
               AND r.created_at <= UTC_TIMESTAMP()
             ORDER BY r.id DESC LIMIT 1
         """),{"id":row["center_id"]}).mappings().first()
+    fresh = bool(local and 0 <= local["age_seconds"] <= 180)
+    add("Local agent","online" if fresh else "offline" if row["center_id"] else "not_registered",f"Last authenticated report {local['age_seconds']} seconds ago" if local else "No authenticated report for this channel")
     for key,label in (("mysql_status","Local MySQL"),("internet_status","Local Internet"),("vpn_status","Local VPN")):
-        add(label,local[key] if local else "unknown","Fresh agent report" if local else "No fresh authenticated agent report")
-    add("Local source configuration","online" if local and local["source_config_ok"] else "unknown","Agent-reported configuration; not a replication login test")
+        add(label,local[key] if fresh else "unknown", "Fresh agent report" if fresh else f"Last known: {local[key]} ({local['age_seconds']}s ago)" if local else "No authenticated agent report")
+    add("Local source configuration","online" if fresh and local["source_config_ok"] else "unknown","Agent-reported configuration; not a replication login test")
     vpn=tcp=False
     try:
         ip=ipaddress.IPv4Address(row["source_host"])
