@@ -294,17 +294,18 @@ def list_health_centers(db: Session = Depends(get_db)):
                 SELECT *
                 FROM source_agent_reports
                 WHERE foss_id = :foss_id AND db_name = :database AND channel_name = :channel
+                  AND source_peer_ip = :peer
                 ORDER BY id DESC
                 LIMIT 1
-            """), {"foss_id": foss_id,"database":c["database_name"],"channel":c["replication_channel"]}).mappings().first()
+            """), {"foss_id": foss_id,"database":c["database_name"],"channel":c["replication_channel"],"peer":c["source_host"]}).mappings().first()
 
             cloud = db.execute(text("""
                 SELECT *
                 FROM cloud_replica_reports
-                WHERE foss_id = :foss_id
+                WHERE health_center_id = :center_id AND foss_id = :foss_id AND db_name = :database AND channel_name = :channel AND source_host = :peer
                 ORDER BY id DESC
                 LIMIT 1
-            """), {"foss_id": foss_id}).mappings().first()
+            """), {"center_id": c["id"], "foss_id": foss_id, "database": c["database_name"], "channel": c["replication_channel"], "peer": c["source_host"]}).mappings().first()
 
             integrity = db.execute(text("""
                 SELECT *
@@ -791,7 +792,13 @@ def get_orders_comparison(center_id: str, db: Session = Depends(get_db)):
     for center in list_health_centers(db):
         if center["id"] == center_id:
             result = compare_orders(db, center)
-            result.update({"replication":center.get("replication"),
+            from app.services.replica_diagnosis import replica_status
+            snapshot = replica_status(db, center.get("replication_channel") or "") if center.get("replication_channel") else {}
+            f = snapshot.get("fields", {})
+            replication = dict(center.get("replication") or {})
+            if f and f.get("Source_Host") == center.get("source_host"):
+                replication.update({"seconds_behind":f.get("Seconds_Behind_Source"),"io_running":f.get("Replica_IO_Running"),"sql_running":f.get("Replica_SQL_Running"),"checked_at":datetime.now(timezone.utc).isoformat()})
+            result.update({"replication":replication,
                            "local_received_at":center.get("agent_last_report"),
                            "local_internet":center.get("internet_status"),
                            "local_vpn":center.get("vpn_status"),
