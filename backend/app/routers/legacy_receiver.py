@@ -1,4 +1,5 @@
 import os
+import json
 import secrets
 import ipaddress
 from datetime import datetime, timezone
@@ -20,6 +21,13 @@ class Report(BaseModel):
     ram_usage: float = Field(ge=0, le=100)
     disk_usage: float = Field(ge=0, le=100)
     database_size_mb: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    internet_status: str = Field(default="unknown", max_length=32)
+    local_table_count: int | None = Field(default=None, ge=0, le=2147483647)
+    local_rows_count: int | None = Field(default=None, ge=0, le=2147483647)
+    source_config_ok: bool = False
+    connected_replicas: int = Field(default=0, ge=0, le=10000)
+    replica_hosts: list[str] = Field(default_factory=list, max_length=100)
+    sent_at: datetime | None = None
     agent_version: str = Field(default="legacy", max_length=50)
 
 def normalize(value):
@@ -47,7 +55,16 @@ def receive(payload: Report, request: Request):
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         mysql = payload.mysql_status.lower()
         mysql = mysql if mysql in ("online","offline") else "unknown"
-        db.add(SourceAgentReport(foss_id=center["foss_id"],db_name=payload.db_name,channel_name=payload.channel_name,hostname=payload.hostname,mysql_status=mysql,internet_status="unknown",cloud_connection="online",cpu_usage=payload.cpu_usage,ram_usage=payload.ram_usage,disk_usage=payload.disk_usage,database_size_mb=payload.database_size_mb or 0,local_size_mb=payload.database_size_mb or 0,agent_version=payload.agent_version,io_running="Unknown",sql_running="Unknown",created_at=now))
-        db.execute(text("UPDATE health_centers SET last_seen=:now,agent_last_report=:now,internet_status='unknown',data_size_mb=COALESCE(:size,data_size_mb),agent_version=:version,mysql_status=:mysql,cloud_connection='online',cpu_usage=:cpu,ram_usage=:ram,disk_usage=:disk WHERE id=:id"), {"now":now,"size":payload.database_size_mb,"version":payload.agent_version,"mysql":mysql,"cpu":payload.cpu_usage,"ram":payload.ram_usage,"disk":payload.disk_usage,"id":center["id"]})
+        internet = payload.internet_status.lower()
+        internet = internet if internet in ("online", "offline") else "unknown"
+        sent = payload.sent_at
+        if sent is not None:
+            sent = sent.astimezone(timezone.utc).replace(tzinfo=None) if sent.tzinfo else None
+        if sent is not None and abs((now - sent).total_seconds()) > 86400:
+            sent = None
+        size = payload.database_size_mb if payload.database_size_mb and payload.database_size_mb > 0 else None
+        hosts = [h for h in payload.replica_hosts if len(h) <= 255]
+        db.add(SourceAgentReport(foss_id=center["foss_id"],db_name=payload.db_name,channel_name=payload.channel_name,hostname=payload.hostname,mysql_status=mysql,internet_status=internet,cloud_connection="online",cpu_usage=payload.cpu_usage,ram_usage=payload.ram_usage,disk_usage=payload.disk_usage,database_size_mb=size or 0,local_size_mb=size or 0,local_table_count=payload.local_table_count or 0,local_rows_count=payload.local_rows_count or 0,source_config_ok=payload.source_config_ok,connected_replicas=payload.connected_replicas,replica_hosts_json=json.dumps(hosts),sent_at=sent,agent_version=payload.agent_version,io_running="Unknown",sql_running="Unknown",created_at=now))
+        db.execute(text("UPDATE health_centers SET last_seen=:now,agent_last_report=:now,internet_status=:internet,data_size_mb=COALESCE(:size,data_size_mb),agent_version=:version,mysql_status=:mysql,cloud_connection='online',cpu_usage=:cpu,ram_usage=:ram,disk_usage=:disk WHERE id=:id"), {"now":now,"size":size,"internet":internet,"version":payload.agent_version,"mysql":mysql,"cpu":payload.cpu_usage,"ram":payload.ram_usage,"disk":payload.disk_usage,"id":center["id"]})
         db.commit()
     return {"ok":True}
