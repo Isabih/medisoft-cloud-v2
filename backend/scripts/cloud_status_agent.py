@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,6 +20,16 @@ def service(name):
         return result.stdout.strip() or "unknown"
     except (OSError, subprocess.TimeoutExpired):
         return "unknown"
+
+def internet_probe():
+    for url in ("https://www.google.com/generate_204", "https://www.cloudflare.com/cdn-cgi/trace"):
+        try:
+            with urllib.request.urlopen(url, timeout=4) as response:
+                if 200 <= response.status < 300:
+                    return "online"
+        except (OSError, ValueError):
+            continue
+    return "unverified"
 
 def collect():
     memory = psutil.virtual_memory()
@@ -36,6 +47,7 @@ def collect():
         "uptime_seconds": int(time.time() - psutil.boot_time()),
         "load_average": list(os.getloadavg()),
         "server_status": "online",
+        "internet_status": internet_probe(),
         "mysql_service_status": service("mysql.service"),
         "nginx_service_status": service("nginx.service"),
         "vpn_service_status": service("tailscaled.service"),
