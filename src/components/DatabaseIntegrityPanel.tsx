@@ -58,7 +58,7 @@ export function DatabaseIntegrityPanel() {
             const d = center.orders_diagnostics;
             if (!d) return null;
             return <div key={center.foss_id} className="rounded-xl border p-3 space-y-2 text-xs">
-              <div className="flex justify-between gap-2"><strong>{center.name || center.foss_id}</strong><Badge variant={d.schema_exists ? "secondary" : "destructive"}>{d.schema_exists ? "orders schema found" : "orders unavailable"}</Badge></div>
+              <div className="flex justify-between gap-2"><strong>{center.name || center.foss_id}</strong><Badge variant={"secondary"}>{d.schema_exists ? "orders schema found" : "Metadata unavailable"}</Badge></div>
               <p>Cloud MySQL time: {d.cloud_time_local || "Unknown"} ({d.cloud_mysql_timezone || "timezone unknown"})</p>
               <p>Cloud UTC: {d.cloud_time_utc || "Unknown"}</p>
               <p>Local agent reported time: {d.local_agent_reported_time || "Unknown"}</p>
@@ -69,6 +69,9 @@ export function DatabaseIntegrityPanel() {
               <p className="text-amber-700 dark:text-amber-400">Why: {d.lag_reason}</p>
               <p>Local orders estimate: {d.orders_local_count?.toLocaleString() ?? "Unavailable"}</p>
               <p>Local orders size: {d.orders_local_size_mb == null ? "Unavailable" : `${d.orders_local_size_mb} MB`}</p>
+              <p>Cloud orders estimate: {d.orders_cloud_estimate?.toLocaleString() ?? "Unavailable"}</p>
+              <p>Estimated local minus cloud rows: {d.orders_estimated_difference?.toLocaleString() ?? "Unavailable"}</p>
+              <p>Cloud orders size: {d.orders_cloud_size_mb == null ? "Unavailable" : `${Number(d.orders_cloud_size_mb).toFixed(2)} MB`}</p>
               <p>Cloud orders count: {d.orders_cloud_count?.toLocaleString() ?? "Unavailable"}</p>
               <p>Orders comparison: {d.comparison_reason}</p>
               {center.io_diagnostics?.reason && <p>IO diagnosis: {center.io_diagnostics.reason}</p>}
