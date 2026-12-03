@@ -1,5 +1,6 @@
 import os
 import json
+import math
 import secrets
 import ipaddress
 from datetime import datetime, timezone
@@ -28,6 +29,11 @@ class Report(BaseModel):
     connected_replicas: int = Field(default=0, ge=0, le=10000)
     replica_hosts: list[str] = Field(default_factory=list, max_length=100)
     sent_at: datetime | None = None
+    vpn_status: str = Field(default="unknown", max_length=32)
+    disk_total_gb: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    disk_free_gb: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    local_latest_time: str | None = Field(default=None, max_length=64)
+    local_table_summary_json: list[dict] | str | None = None
     agent_version: str = Field(default="legacy", max_length=50)
 
 def normalize(value):
@@ -64,7 +70,48 @@ def receive(payload: Report, request: Request):
             sent = None
         size = payload.database_size_mb if payload.database_size_mb and payload.database_size_mb > 0 else None
         hosts = [h for h in payload.replica_hosts if len(h) <= 255]
-        db.add(SourceAgentReport(foss_id=center["foss_id"],db_name=payload.db_name,channel_name=payload.channel_name,hostname=payload.hostname,mysql_status=mysql,internet_status=internet,cloud_connection="online",cpu_usage=payload.cpu_usage,ram_usage=payload.ram_usage,disk_usage=payload.disk_usage,database_size_mb=size or 0,local_size_mb=size or 0,local_table_count=payload.local_table_count or 0,local_rows_count=payload.local_rows_count or 0,source_config_ok=payload.source_config_ok,connected_replicas=payload.connected_replicas,replica_hosts_json=json.dumps(hosts),sent_at=sent,agent_version=payload.agent_version,io_running="Unknown",sql_running="Unknown",created_at=now))
+        report = SourceAgentReport(foss_id=center["foss_id"],db_name=payload.db_name,channel_name=payload.channel_name,hostname=payload.hostname,mysql_status=mysql,internet_status=internet,cloud_connection="online",cpu_usage=payload.cpu_usage,ram_usage=payload.ram_usage,disk_usage=payload.disk_usage,database_size_mb=size or 0,local_size_mb=size or 0,local_table_count=payload.local_table_count or 0,local_rows_count=payload.local_rows_count or 0,source_config_ok=payload.source_config_ok,connected_replicas=payload.connected_replicas,replica_hosts_json=json.dumps(hosts),sent_at=sent,agent_version=payload.agent_version,io_running="Unknown",sql_running="Unknown",created_at=now)
+        db.add(report)
+        db.flush()
+        # Preserve only orders aggregates; discard all other per-table statistics.
+        orders_rows = orders_mb = None
+        try:
+            summary = payload.local_table_summary_json
+            if isinstance(summary, str):
+                summary = json.loads(summary)
+            for entry in summary or []:
+                if isinstance(entry, dict) and entry.get("table") == "orders":
+                    n, mb = entry.get("rows"), entry.get("size_mb")
+                    if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 2**63:
+                        orders_rows = n
+                    if isinstance(mb, (int,float)) and not isinstance(mb,bool) and math.isfinite(mb) and mb >= 0:
+                        orders_mb = mb
+                    break
+        except (TypeError, ValueError):
+            pass
+        latest = None
+        try:
+            candidate = datetime.fromisoformat(payload.local_latest_time or "")
+            # Legacy timestamps without timezone are reported as-is, not UTC.
+            if candidate.tzinfo:
+                candidate = candidate.astimezone(timezone.utc).replace(tzinfo=None)
+            if 2000 <= candidate.year <= now.year and (candidate-now).total_seconds() <= 86400:
+                latest = candidate
+        except ValueError:
+            pass
+        vpn = payload.vpn_status.lower()
+        total, free = payload.disk_total_gb, payload.disk_free_gb
+        if total is not None and free is not None and free > total:
+            free = None
+        db.execute(text("""
+            UPDATE central_monitoring.source_agent_reports
+            SET vpn_status=:vpn,disk_total_gb=:total,disk_free_gb=:free,
+                orders_estimated_rows=:orders,orders_size_mb=:orders_mb,
+                source_peer_ip=:ip,reported_latest_data_time=:latest,telemetry_revision=2
+            WHERE id=:id
+        """), {"vpn":vpn if vpn in ("online","offline") else "unknown",
+               "total":total,"free":free,"orders":orders_rows,"orders_mb":orders_mb,
+               "ip":str(ip),"latest":latest,"id":report.id})
         db.execute(text("UPDATE health_centers SET last_seen=:now,agent_last_report=:now,internet_status=:internet,data_size_mb=COALESCE(:size,data_size_mb),agent_version=:version,mysql_status=:mysql,cloud_connection='online',cpu_usage=:cpu,ram_usage=:ram,disk_usage=:disk WHERE id=:id"), {"now":now,"size":size,"internet":internet,"version":payload.agent_version,"mysql":mysql,"cpu":payload.cpu_usage,"ram":payload.ram_usage,"disk":payload.disk_usage,"id":center["id"]})
         db.commit()
     return {"ok":True}
