@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from pydantic import BaseModel, Field, SecretStr
 from app.core.database import get_db
 
 router = APIRouter(prefix="/backups", tags=["backups"])
@@ -81,8 +82,12 @@ def backup_inventory(db: Session = Depends(get_db)):
             "nightly_schedule":settings.nightly_backup_time,"timezone":settings.report_timezone}
 
 
+class ExportCredentials(BaseModel):
+    username: str = Field(min_length=1,max_length=100)
+    password: SecretStr
+
 @router.post("/export")
-def export_database(request: Request, center_id: str, db: Session = Depends(get_db)):
+def export_database(request: Request, center_id: str, credentials: ExportCredentials, db: Session = Depends(get_db)):
     """Generate a private, unique, compressed dump for one registered clinic.
     A separate dedicated MySQL client option file is required. Never use root.
     """
@@ -102,6 +107,10 @@ def export_database(request: Request, center_id: str, db: Session = Depends(get_
         raise HTTPException(503, "Database exports are disabled")
     if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
         raise HTTPException(503, "Monitoring database unavailable")
+    from app.routers.auth import pwd_context
+    actor = db.execute(text("SELECT username,password_hash FROM users WHERE id=:id AND role='admin'"),{"id":request.state.actor_id}).mappings().first()
+    if not actor or actor["username"] != credentials.username or not pwd_context.verify(credentials.password.get_secret_value(),actor["password_hash"]):
+        raise HTTPException(403,"Administrator verification failed")
     center = db.execute(text("SELECT id,name,database_name FROM health_centers WHERE id=:id"),{"id":center_id}).mappings().first()
     if not center:
         raise HTTPException(404,"Health center not found")
@@ -156,7 +165,10 @@ def export_database(request: Request, center_id: str, db: Session = Depends(get_
         if dest.stat().st_size == 0:
             raise RuntimeError("Empty archive")
         audit("success","Compressed dump verified; download response prepared")
-        return FileResponse(dest,media_type="application/octet-stream",filename=name+".sql.zst",headers={"Cache-Control":"no-store"},background=BackgroundTask(cleanup))
+        # Ready archive is bound to requesting administrator, not a public URL.
+        import json
+        (work/"ready.json").write_text(json.dumps({"actor":request.state.actor_id,"filename":dest.name}))
+        return {"export_id":work.name,"filename":dest.name,"size_bytes":dest.stat().st_size}
     except HTTPException:
         cleanup()
         raise
@@ -168,3 +180,53 @@ def export_database(request: Request, center_id: str, db: Session = Depends(get_
     finally:
         if lock:
             lock.close()
+
+
+@router.get("/export/{export_id}")
+def download_export(export_id: str, request: Request):
+    import re, json, time, shutil
+    from pathlib import Path
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+    from app.core.config import settings
+    if not settings.enable_database_exports or not re.fullmatch(r"export-[a-z0-9_]{8}",export_id):
+        raise HTTPException(404,"Export unavailable")
+    work = Path(settings.export_dir)/export_id
+    try:
+        if work.is_symlink():
+            raise ValueError()
+        meta = json.loads((work/"ready.json").read_text())
+        if meta["actor"] != request.state.actor_id or not re.fullmatch(r"[A-Za-z0-9_]+\.sql\.zst",meta["filename"]):
+            raise ValueError()
+        dest = work/meta["filename"]
+        if dest.is_symlink() or not dest.is_file() or time.time()-dest.stat().st_mtime > settings.export_expiry_minutes*60:
+            raise ValueError()
+    except (OSError,ValueError,KeyError):
+        raise HTTPException(404,"Export unavailable or expired")
+    return FileResponse(dest,filename=dest.name,media_type="application/octet-stream",headers={"Cache-Control":"no-store","Accept-Ranges":"none"},background=BackgroundTask(shutil.rmtree,work,ignore_errors=True))
+
+@router.get("/download/{center_id}/{kind}")
+def download_backup(center_id: str, kind: str, request: Request, db: Session = Depends(get_db)):
+    import re
+    from pathlib import Path
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    from app.core.config import settings
+    if kind not in ("hourly","nightly") or db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
+        raise HTTPException(404,"Backup unavailable")
+    name = db.execute(text("SELECT database_name FROM health_centers WHERE id=:id"),{"id":center_id}).scalar()
+    if not re.fullmatch(r"[A-Za-z0-9_]+",name or ""):
+        raise HTTPException(404,"Backup unavailable")
+    folder = Path(settings.hourly_backup_dir)/ (name+"_data") if kind=="hourly" else Path(settings.nightly_backup_dir)/name
+    try:
+        if folder.is_symlink():
+            raise ValueError()
+        candidates = [p for p in folder.iterdir() if re.fullmatch(r"[A-Za-z0-9_.-]+\.sql\.zst",p.name) and not p.is_symlink() and p.is_file() and p.stat().st_size>0]
+        p = max(candidates,key=lambda p:p.stat().st_mtime)
+        with p.open("rb"): pass
+    except (OSError,ValueError):
+        raise HTTPException(404,"Backup unavailable or unreadable")
+    db.execute(text("INSERT INTO audit_logs(action,target_type,target_id,target_name,actor,outcome,details,created_at) VALUES ('backup_download','health_center',:id,:name,:actor,'success',:details,UTC_TIMESTAMP())"),{"id":center_id,"name":name,"actor":request.state.actor_id,"details":kind+" backup download requested"})
+    db.commit()
+    return FileResponse(p,filename=p.name,media_type="application/octet-stream",headers={"Cache-Control":"no-store"})
