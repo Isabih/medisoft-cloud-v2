@@ -9,10 +9,11 @@ from app.services.health_score import compute_health_score
 router = APIRouter(prefix="/operations", tags=["operations"])
 
 
-from app.routers.health_centers import list_health_centers
+
 
 @router.get("/summary")
 def operations_summary(db: Session = Depends(get_db)):
+    from app.routers.health_centers import list_health_centers
     centers = list_health_centers(db)
     def count_status(status):
         return sum(c["status"] == status for c in centers)
@@ -36,6 +37,7 @@ def operations_summary(db: Session = Depends(get_db)):
 
 @router.get("/map")
 def operations_map(db: Session = Depends(get_db)):
+    from app.routers.health_centers import list_health_centers
     fields = ("id", "name", "province", "district", "latitude", "longitude", "status",
               "internet_status", "mysql_status", "cpu_usage", "ram_usage", "disk_usage", "last_seen")
     return [{**{k:c.get(k) for k in fields}, "health_score": None,
@@ -43,3 +45,44 @@ def operations_map(db: Session = Depends(get_db)):
              "seconds_behind":c.get("seconds_behind"),
              "health_status":{"online":"healthy","partial":"warning","offline":"offline"}.get(c["status"],"unknown")}
             for c in list_health_centers(db)]
+
+
+@router.get("/channels")
+def inspect_channels(db: Session = Depends(get_db)):
+    """Inspect every configured channel, including unregistered sources."""
+    from datetime import datetime, timezone
+    from fastapi import HTTPException
+    try:
+        rows = db.execute(text("""
+            SELECT c.CHANNEL_NAME AS channel_name, c.HOST AS source_host,
+                   c.PORT AS source_port, cs.SERVICE_STATE AS io_thread,
+                   ap.SERVICE_STATE AS sql_thread,
+                   cs.LAST_ERROR_NUMBER AS io_error_number,
+                   cs.LAST_ERROR_MESSAGE AS io_error
+            FROM performance_schema.replication_connection_configuration c
+            LEFT JOIN performance_schema.replication_connection_status cs USING (CHANNEL_NAME)
+            LEFT JOIN performance_schema.replication_applier_status ap USING (CHANNEL_NAME)
+            ORDER BY c.CHANNEL_NAME
+        """)).mappings().all()
+        registered = db.execute(text("SELECT id,name,replication_channel,source_host FROM health_centers")).mappings().all()
+    except Exception:
+        raise HTTPException(503, "Replication inspection unavailable; verify monitoring account permissions")
+    registry = {(r["replication_channel"],r["source_host"]):r for r in registered}
+    result = []
+    for row in rows:
+        r = dict(row)
+        match = registry.get((r["channel_name"],r["source_host"]))
+        io, sql = r["io_thread"], r["sql_thread"]
+        if sql == "OFF":
+            diagnosis = "SQL applier stopped; inspect applier error before recovery"
+        elif io == "CONNECTING":
+            diagnosis = "IO reconnecting; verify VPN, source MySQL and IO error"
+        elif io == "OFF":
+            diagnosis = "IO receiver stopped; inspect connection error"
+        elif io == "ON" and sql == "ON":
+            diagnosis = "Both threads running; lag and data integrity not established"
+        else:
+            diagnosis = "Thread state unavailable"
+        result.append({**r,"registered":bool(match),"center_id":match["id"] if match else None,
+                       "diagnosis":diagnosis,"seconds_behind":None})
+    return {"checked_at":datetime.now(timezone.utc).isoformat(),"channels":result}
