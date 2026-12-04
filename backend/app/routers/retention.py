@@ -13,7 +13,9 @@ router = APIRouter(prefix="/retention", tags=["retention"])
 
 @router.get("/status")
 def retention_status(db: Session = Depends(get_db)):
-    ensure_retention_schema(db)
+    if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
+        from fastapi import HTTPException
+        raise HTTPException(503,"Monitoring database unavailable")
     detailed_days, incident_days, enabled = get_retention_settings(db)
     latest = db.execute(text("""
         SELECT id, started_at, finished_at, detailed_retention_days, incident_retention_days,
@@ -29,12 +31,14 @@ def retention_status(db: Session = Depends(get_db)):
         "hybrid_diagnoses", "heartbeat_logs", "database_metrics", "incident_history"
     ]:
         try:
-            counts[table] = int(db.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() or 0)
+            counts[table] = int(db.execute(text(f"SELECT TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=\'{table}\'")).scalar() or 0)
         except Exception:
             counts[table] = None
 
     return {
         "enabled": enabled,
+        "scheduler_active": False,
+        "counts_estimated": True,
         "detailed_retention_days": detailed_days,
         "incident_history_retention_days": incident_days,
         "latest_run": dict(latest) if latest else None,
@@ -45,4 +49,5 @@ def retention_status(db: Session = Depends(get_db)):
 
 @router.post("/run")
 def run_retention(force: bool = Query(True)):
-    return purge_old_monitoring_data(force=force)
+    from fastapi import HTTPException
+    raise HTTPException(403,"Use the reviewed retention CLI after preview; legacy cleanup disabled")
