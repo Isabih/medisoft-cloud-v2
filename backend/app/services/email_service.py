@@ -23,7 +23,7 @@ def _load_config(db: Session) -> Dict[str, Any]:
         if row:
             for src, dst in (("resend_api_key", "api_key"), ("alert_email_from", "from_email"), ("admin_emails", "admin_emails")):
                 v = row.get(src)
-                if v not in (None, ""):
+                if not str(cfg[dst] or "").strip() and v not in (None, ""):
                     cfg[dst] = v
     except Exception:
         pass
