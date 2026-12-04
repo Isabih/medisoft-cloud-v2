@@ -1,0 +1,23 @@
+[Unit]
+Description=Medisoft V4 replication email alerts via Resend
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=medisoft
+Group=medisoft
+WorkingDirectory=/opt/medisoft-v4/backend
+EnvironmentFile=/opt/medisoft-v4/backend/.env
+StateDirectory=medisoft-replication-email
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/medisoft-v4/backend/.venv/bin/python -m scripts.replication_email_watch
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
