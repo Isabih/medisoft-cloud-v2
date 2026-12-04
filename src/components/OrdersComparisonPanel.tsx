@@ -10,11 +10,20 @@ export function OrdersComparisonPanel({data,loading,error,onRefresh}:{data:any;l
   const d=data;
   const pct=d?.count_similarity_percent;
   const rep=d?.replication;
+  const running=(v:unknown)=>["yes","on","running"].includes(String(v).toLowerCase());
+  const threads=running(rep?.io_running)&&running(rep?.sql_running);
+  const lag=rep?.seconds_behind;
+  const exact=d?.local_orders_exact!=null&&d?.cloud_orders_exact!=null;
+  const exactEqual=exact&&Number(d.local_orders_exact)===Number(d.cloud_orders_exact);
+  const estimatedEqual=d?.estimated_difference===0;
+  const healthy=threads&&lag===0;
+  const conclusion=!d?"Waiting for measurements":!threads?"Replication requires attention":lag==null?"Replication delay unverified":lag>0?"Replication is catching up or delayed":exactEqual?"Exact row counts match":exact?"Exact row counts differ":estimatedEqual?"Estimated row counts match":"Replication running — data equality unverified";
+  const explanation=!d?"Refresh to collect current evidence.":!threads?"One or both replication threads are not confirmed running. Review channel diagnostics.":lag==null?"MySQL has not supplied a usable lag measurement.":lag>0?"The replica reports a delay. A recovery time needs measured backlog and sustained net catch-up rate.":exactEqual?"Both reported exact counts agree. Equal counts alone do not prove identical records; measurement times must also be comparable.":exact?"The exact counts differ despite zero reported lag. Check measurement timing, replication filters and historical divergence.":estimatedEqual?"The estimates agree, but exact counts and matching records have not been verified.":"Both threads report running with zero lag. InnoDB estimates can differ due to statistics, storage layout or historical divergence. Exact comparable counts are needed to distinguish these cases.";
   const rows=[
     ["MySQL connectivity",status(d?.local_status),status(d?.cloud_status)],
     ["Orders rows (estimated)",number(d?.local_orders_estimate),number(d?.cloud_orders_estimate)],
     ["Orders rows (exact)",d?.local_orders_exact==null?"Not reported":number(d.local_orders_exact),d?.cloud_orders_exact==null?(d?.exact_reason??"Unavailable"):number(d.cloud_orders_exact)],
-    ["Orders today",number(d?.local_orders_today),number(d?.cloud_orders_today)],
+    ["Orders today",d?.local_orders_today==null?"Agent update required":number(d.local_orders_today),d?.cloud_orders_today==null?(d?.today_reason??"Unavailable"):number(d.cloud_orders_today)],
     ["Orders table size",size(d?.local_orders_mb),size(d?.cloud_orders_mb)],
     ["Orders table available",d?.local_orders_estimate!=null?"Reported":"Unknown",d?.cloud_orders_tables===1?"Visible":"Unknown"],
     ["Clock sample",time(d?.local_clock),time(d?.cloud_clock)],
@@ -28,6 +37,7 @@ export function OrdersComparisonPanel({data,loading,error,onRefresh}:{data:any;l
     <CardContent className="space-y-4">
       {d?.metadata_reason&&<p className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">{d.metadata_reason}</p>}
       {error&&<p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">Comparison unavailable. Check backend and database permissions.</p>}
+      {d&&<section className={cn("rounded-xl border p-4 space-y-3",healthy&&exactEqual?"border-success/40 bg-success/5":"border-warning/40 bg-warning/5")}><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs uppercase tracking-wide text-muted-foreground">Synchronization assessment</p><h3 className="mt-1 text-lg font-semibold">{conclusion}</h3></div><span className="rounded-full border px-3 py-1 text-xs">{healthy?"IO / SQL running · 0s lag":"Verification needed"}</span></div><p className="text-sm leading-relaxed">{explanation}</p><div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border bg-card p-3"><p className="text-xs text-muted-foreground">Estimated time to equal counts</p><p className="mt-1 font-semibold">{exactEqual?"Counts currently match":"Not measurable"}</p><p className="text-xs text-muted-foreground">Reported lag is not a recovery ETA.</p></div><div className="rounded-lg border bg-card p-3"><p className="text-xs text-muted-foreground">Recommended next step</p><p className="mt-1 text-sm">{!threads?"Open replication channel diagnostics.":exactEqual?"Verify matching records if integrity assurance is required.":"Collect comparable exact counts and same-day totals from both servers."}</p></div></div></section>}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">Estimated count similarity</p><p className="mt-1 text-2xl font-semibold tabular-nums">{pct==null?"—":pct.toFixed(2)+"%"}</p>{pct!=null&&<div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:pct+"%"}}/></div>}<p className="mt-2 text-xs text-muted-foreground">Not a verified data match</p></div>
         <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">Local minus cloud (estimated)</p><p className="mt-1 text-2xl font-semibold tabular-nums">{number(d?.estimated_difference)}</p><p className="mt-2 text-xs text-muted-foreground">Positive = local estimate larger</p></div>
