@@ -39,6 +39,11 @@ def install_guard(app):
         if request.method == "POST" and path == prefix + "/backups/export":
             return await call_next(request)
         registration_routes = {
+            ("GET", prefix + "/settings"),
+            ("PUT", prefix + "/settings"),
+            ("POST", prefix + "/settings/email/test"),
+            ("POST", prefix + "/settings/sms/test"),
+            ("GET", prefix + "/retention/status"),
             ("GET", prefix + "/databases/available"),
             ("POST", prefix + "/health-centers/validate-db"),
             ("POST", prefix + "/health-centers"),
