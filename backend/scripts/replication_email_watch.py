@@ -67,14 +67,16 @@ def stamp(t):
     return datetime.fromtimestamp(t,timezone.utc).astimezone(ZoneInfo("Africa/Kigali")).strftime("%Y-%m-%d %H:%M:%S CAT")
 
 def observe(state, rows, now, recipients):
+    seen=set()
     for row in rows:
         for thread in ("io","sql"):
             value = row[thread]
             if value not in ("Yes","No","Connecting"):
                 continue
             identity = hashlib.sha256(repr((row["channel"],row["host"],row["port"],thread)).encode()).hexdigest()
+            seen.add(identity)
             old = state.execute("SELECT * FROM incidents WHERE identity=?", (identity,)).fetchone()
-            if old is None or old["value"] != value or (old["last_seen"] < now-120 and value=="Connecting"):
+            if old is None or old["value"] != value or (old["last_seen"] < now-300 and value=="Connecting"):
                 event = uuid.uuid4().hex
                 # Recovery only for recipients whose failure alert was accepted.
                 if old and value=="Yes":
@@ -91,6 +93,10 @@ def observe(state, rows, now, recipients):
             if value=="No" or (thread=="io" and value=="Connecting" and now-started>=CONNECTING_LIMIT):
                 for recipient in recipients:
                     enqueue(state,event,recipient,"failure",row,thread,value,started,now)
+    for missing in state.execute("SELECT identity,event FROM incidents").fetchall():
+        if missing["identity"] not in seen:
+            state.execute("DELETE FROM deliveries WHERE event=? AND accepted=0 AND kind='failure'",(missing["event"],))
+            state.execute("DELETE FROM incidents WHERE identity=?",(missing["identity"],))
     state.commit()
 
 def enqueue(state,event,recipient,kind,row,thread,value,started,now):
@@ -108,8 +114,10 @@ def enqueue(state,event,recipient,kind,row,thread,value,started,now):
 
 def deliver(state,cfg,now,recipients):
     # Bound work per cycle; persist retries and accepted deliveries.
-    for row in state.execute("SELECT * FROM deliveries WHERE accepted=0 AND next_attempt<=? ORDER BY next_attempt LIMIT 10",(now,)).fetchall():
+    for row in state.execute("SELECT * FROM deliveries WHERE accepted=0 AND next_attempt<=? ORDER BY next_attempt LIMIT 3",(now,)).fetchall():
         if row["recipient"] not in recipients:
+            state.execute("DELETE FROM deliveries WHERE event=? AND recipient=? AND kind=?",(row["event"],row["recipient"],row["kind"]))
+            state.commit()
             continue
         key=hashlib.sha256(repr((row["event"],row["recipient"],row["kind"])).encode()).hexdigest()
         ok=send(cfg,row["recipient"],row["subject"],row["body"],key)
