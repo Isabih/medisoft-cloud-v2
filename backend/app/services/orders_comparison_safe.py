@@ -23,7 +23,7 @@ def compare_orders(db, center):
         result["cloud_status"]="online"
         rows=db.execute(text("SELECT COLUMN_NAME,DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=:s AND TABLE_NAME='orders' ORDER BY ORDINAL_POSITION"),{"s":name}).mappings().all()
         result["columns"]=[dict(r) for r in rows]
-        result["indexes"]=[dict(r) for r in db.execute(text("SELECT INDEX_NAME,COLUMN_NAME,SEQ_IN_INDEX,NON_UNIQUE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=:s AND TABLE_NAME='orders' ORDER BY INDEX_NAME,SEQ_IN_INDEX"),{"s":name}).mappings().all()]
+        result["indexes"]=[dict(r) for r in db.execute(text("SELECT INDEX_NAME,COLUMN_NAME,SEQ_IN_INDEX,NON_UNIQUE,IS_VISIBLE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=:s AND TABLE_NAME='orders' ORDER BY INDEX_NAME,SEQ_IN_INDEX"),{"s":name}).mappings().all()]
         meta=db.execute(text("SELECT TABLE_ROWS AS n,(DATA_LENGTH+INDEX_LENGTH)/1048576 AS mb FROM information_schema.TABLES WHERE TABLE_SCHEMA=:s AND TABLE_NAME='orders'"),{"s":name}).mappings().first()
         if not meta:
             result["comparison_status"]="metadata_unavailable"
@@ -42,16 +42,20 @@ def compare_orders(db, center):
         if os.getenv("MEDISOFT_ORDERS_EXACT_COUNT","false").lower()=="true":
             result["cloud_orders_exact"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders`")).scalar()
             result["exact_reason"]="Measured cloud count"
-        date_col=os.getenv("MEDISOFT_ORDERS_DATE_COLUMN","")
-        basis=os.getenv("MEDISOFT_ORDERS_DATE_BASIS","")
+        date_col=os.getenv("MEDISOFT_ORDERS_DATE_COLUMN","date")
+        basis=os.getenv("MEDISOFT_ORDERS_DATE_BASIS","Africa/Kigali")
         valid={r["COLUMN_NAME"]:r["DATA_TYPE"] for r in rows}
-        leading_indexes={r["COLUMN_NAME"] for r in result["indexes"] if r["SEQ_IN_INDEX"]==1}
+        leading_indexes={r["COLUMN_NAME"] for r in result["indexes"] if r["SEQ_IN_INDEX"]==1 and r["IS_VISIBLE"]=="YES"}
+        if date_col not in valid:
+            result["today_reason"]="Configured date column is not visible to the monitoring account"
+            return result
         if date_col and date_col not in leading_indexes:
             result["today_reason"]="Daily count requires a confirmed leading date index; no expensive table scan performed"
             return result
         if re.fullmatch(r"[A-Za-z0-9_]+",date_col) and valid.get(date_col) in ("date","datetime","timestamp") and basis in ("UTC","Africa/Kigali"):
             from zoneinfo import ZoneInfo
             day=now.astimezone(ZoneInfo("Africa/Kigali")).date()
+            result["orders_day"]=day.isoformat()
             start=datetime.combine(day,datetime.min.time(),tzinfo=ZoneInfo("Africa/Kigali"))
             end=start+timedelta(days=1)
             if valid[date_col]=="date":
@@ -60,16 +64,18 @@ def compare_orders(db, center):
                 if valid[date_col]=="timestamp":
                     # Convert explicitly using the current SQL session timezone.
                     lo,hi=start.astimezone(timezone.utc).replace(tzinfo=None),end.astimezone(timezone.utc).replace(tzinfo=None)
-                    result["cloud_orders_today"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders` WHERE `{date_col}` >= FROM_UNIXTIME(:lo) AND `{date_col}` < FROM_UNIXTIME(:hi)"),{"lo":start.timestamp(),"hi":end.timestamp()}).scalar()
+                    result["cloud_orders_today"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(`{date_col}`) FROM `{name}`.`orders` WHERE `{date_col}` >= FROM_UNIXTIME(:lo) AND `{date_col}` < FROM_UNIXTIME(:hi)"),{"lo":start.timestamp(),"hi":end.timestamp()}).scalar()
                     result["today_reason"]="Cloud replica, Kigali calendar day"
                     return result
                 zone=ZoneInfo(basis)
                 lo,hi=start.astimezone(zone).replace(tzinfo=None),end.astimezone(zone).replace(tzinfo=None)
             result["cloud_orders_today"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders` WHERE `{date_col}` >= :lo AND `{date_col}` < :hi"),{"lo":lo,"hi":hi}).scalar()
             result["today_reason"]="Cloud replica, Kigali calendar day"
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
         db.rollback()
-        result["today_reason"]="Orders query unavailable or timed out; verify scoped permissions"
+        errno=getattr(getattr(exc,"orig",None),"args",())
+        code=errno[0] if errno and isinstance(errno[0],int) else None
+        result["today_reason"]="Orders query unavailable or timed out"+(f" (MySQL error {code})" if code else "")+"; verify scoped permissions"
         if result["cloud_orders_exact"] is None:
             result["exact_reason"]="Exact count unavailable or not enabled"
         if result["cloud_orders_tables"] is None:
