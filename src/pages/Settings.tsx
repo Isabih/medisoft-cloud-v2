@@ -31,11 +31,19 @@ interface SettingsState {
   incident_history_retention_days?: number;
   retention_run_hour_utc?: number;
   enable_retention_cleanup?: boolean;
+  supported_fields?: string[];
+  email_source?: string;
+  background_collectors_enabled?: boolean;
 }
 
 const SettingsPage = () => {
   const [data, setData] = useState<SettingsState>({});
   const [loading, setLoading] = useState(true);
+  const [tab,setTab]=useState("general");
+  const [loadError,setLoadError]=useState(false);
+  const [original,setOriginal]=useState<SettingsState>({});
+  const [emailResult,setEmailResult]=useState<any>(null);
+  const secure=window.location.protocol==="https:";
   const [saving, setSaving] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
@@ -48,8 +56,8 @@ const SettingsPage = () => {
 
   useEffect(() => {
     fetchSettings()
-      .then((res) => setData(res.data || {}))
-      .catch(() => toast.error("Could not load settings from backend"))
+      .then((res) => {setData(res.data || {});setOriginal(res.data || {});setLoadError(false);})
+      .catch(() => {setLoadError(true);toast.error("Could not load settings from backend");})
       .finally(() => setLoading(false));
     fetchRetentionStatus().then((res) => setRetentionStatus(res.data)).catch(() => null);
   }, []);
@@ -60,17 +68,21 @@ const SettingsPage = () => {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const payload: Record<string, unknown> = { ...data };
+      const groups:Record<string,string[]>={general:["day_close_time","auto_generate_reports","polling_interval","heartbeat_timeout_seconds","backup_check_time"],sms:["sms_provider","sms_sender_id","sms_username","sms_api_url","admin_phone_numbers"],email:["alert_email_from","admin_emails"],retention:["detailed_retention_days","incident_history_retention_days","retention_run_hour_utc","enable_retention_cleanup"]};
+      const payload: Record<string, unknown> = {};
+      for(const key of groups[tab]??[]){const k=key as keyof SettingsState;if(data[k]!==original[k]&&data[k]!==undefined)payload[k]=data[k];}
       // Only send a password if the user typed a new one.
       delete payload.sms_password;
       delete payload.sms_password_set;
       delete payload.resend_api_key;
       delete payload.resend_api_key_set;
-      if (newPassword) payload.sms_password = newPassword;
-      if (newResendKey) payload.resend_api_key = newResendKey;
+      if (tab==="sms" && newPassword) payload.sms_password = newPassword;
+      if (tab==="email" && newResendKey) payload.resend_api_key = newResendKey;
+      if (!Object.keys(payload).length) {toast.info("No changes to save");return;}
 
       const res = await updateSettings(payload);
       setData(res.data || {});
+      setOriginal(res.data || {});
       setNewPassword("");
       setNewResendKey("");
       toast.success("Settings saved");
@@ -137,9 +149,11 @@ const handleTestSms = async () => {
       return;
     }
     setTestingEmail(true);
+    setEmailResult(null);
     try {
       const res = await sendTestEmail(testEmail);
-      if (res.data?.status === "sent") toast.success(`Test email sent to ${testEmail}`);
+      setEmailResult(res.data);
+      if (res.data?.status === "sent") toast.success(`Resend accepted email for ${testEmail}`);
       else toast.error(res.data?.error || "Email provider reported failure");
     } catch (e: any) {
       toast.error(e?.response?.data?.detail || "Could not send test email");
@@ -177,7 +191,9 @@ const handleTestSms = async () => {
     <DashboardLayout>
       <PageHeader title="Settings" subtitle="System configuration and SMS gateway" />
 
-      <Tabs defaultValue="general" className="space-y-6">
+      {loadError&&<p className="rounded-lg border p-4 text-destructive">Settings failed to load. Check authenticated API permissions and reload.</p>}
+      {!secure&&<p className="rounded-lg border p-4 text-warning">Private HTTPS is required to save configuration or send tests. Existing server email alerts continue independently.</p>}
+      <Tabs value={tab} onValueChange={setTab} className="space-y-6">
         <TabsList>
           <TabsTrigger value="general"><Activity className="w-4 h-4 mr-2" /> General</TabsTrigger>
           <TabsTrigger value="sms"><MessageSquare className="w-4 h-4 mr-2" /> SMS Gateway</TabsTrigger>
@@ -214,7 +230,7 @@ const handleTestSms = async () => {
             <div className="flex items-center justify-between border-t pt-4">
               <div>
                 <Label>Auto-generate daily report</Label>
-                <p className="text-xs text-muted-foreground">Run report generation at day closing time</p>
+                <p className="text-xs text-muted-foreground">Saved preference; background reports require a separately enabled scheduler</p>
               </div>
               <Switch checked={!!data.auto_generate_reports}
                 onCheckedChange={(v) => update("auto_generate_reports", v)} />
@@ -234,7 +250,7 @@ const handleTestSms = async () => {
             <div className="grid gap-4 md:grid-cols-2">
               <div>
                 <Label>API URL</Label>
-                <Input value={data.sms_api_url ?? "https://intouchsms.co.rw"}
+                <Input value={data.sms_api_url || "https://www.intouchsms.co.rw/api/sendsms/.json"}
                   onChange={(e) => update("sms_api_url", e.target.value)} />
               </div>
               <div>
@@ -269,7 +285,7 @@ const handleTestSms = async () => {
             <div className="flex flex-col sm:flex-row gap-2">
               <Input placeholder="Phone number e.g. 250788000000"
                 value={testTo} onChange={(e) => setTestTo(e.target.value)} />
-              <Button onClick={handleTestSms} disabled={testing} variant="secondary">
+              <Button onClick={handleTestSms} disabled={testing||!secure||loadError} variant="secondary">
                 {testing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
                 Send Test
               </Button>
@@ -286,7 +302,7 @@ const handleTestSms = async () => {
             <div>
               <h3 className="text-sm font-semibold">Resend Email Alerts</h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Used to notify Medisoft admins when SQL, IO, MySQL, or local server reachability fails.
+                Automatic replication watcher: IO OFF, SQL OFF, IO connecting for five hours, and recovery.
               </p>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
@@ -315,12 +331,13 @@ const handleTestSms = async () => {
             <h3 className="text-sm font-semibold">Send test email</h3>
             <div className="flex flex-col sm:flex-row gap-2">
               <Input placeholder="admin@example.com" value={testEmail} onChange={(e) => setTestEmail(e.target.value)} />
-              <Button onClick={handleTestEmail} disabled={testingEmail} variant="secondary">
+              <Button onClick={handleTestEmail} disabled={testingEmail||!secure||loadError} variant="secondary">
                 {testingEmail ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
                 Send Test
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">Save your Resend settings first, then test.</p>
+            <p className="text-xs text-muted-foreground">Save your Resend settings first, then test. Effective configuration: {data.email_source??"Unavailable"}.</p>
+            {emailResult&&<div className="rounded-lg border p-3 text-sm">{emailResult.status==="sent"?"Accepted by Resend; check your inbox for delivery.":emailResult.error||"Delivery request failed"}{emailResult.provider_id&&<p className="text-xs mt-1 break-all">Provider ID: {emailResult.provider_id}</p>}</div>}
           </section>
         </TabsContent>
 
@@ -339,7 +356,7 @@ const handleTestSms = async () => {
                 <Label>Detailed monitoring days</Label>
                 <Input type="number" min={1} max={30} value={data.detailed_retention_days ?? 7}
                   onChange={(e) => update("detailed_retention_days", Number(e.target.value))} />
-                <p className="text-xs text-muted-foreground mt-1">Recommended: 7 days.</p>
+                <p className="text-xs text-muted-foreground mt-1">Reviewed CLI currently uses a fixed 72-hour window.</p>
               </div>
               <div>
                 <Label>Incident history days</Label>
@@ -351,15 +368,15 @@ const handleTestSms = async () => {
                 <Label>Cleanup hour UTC</Label>
                 <Input type="number" min={0} max={23} value={data.retention_run_hour_utc ?? 2}
                   onChange={(e) => update("retention_run_hour_utc", Number(e.target.value))} />
-                <p className="text-xs text-muted-foreground mt-1">Runs daily after backend starts.</p>
+                <p className="text-xs text-muted-foreground mt-1">Legacy scheduler disabled in this deployment.</p>
               </div>
             </div>
             <div className="flex items-center justify-between border-t pt-4">
               <div>
                 <Label>Enable automatic cleanup</Label>
-                <p className="text-xs text-muted-foreground">Delete raw data older than the detailed monitoring window.</p>
+                <p className="text-xs text-muted-foreground">Saved preference only; automatic cleanup requires a separately reviewed scheduler.</p>
               </div>
-              <Switch checked={data.enable_retention_cleanup !== false}
+              <Switch checked={data.enable_retention_cleanup === true}
                 onCheckedChange={(v) => update("enable_retention_cleanup", v)} />
             </div>
           </section>
@@ -368,11 +385,11 @@ const handleTestSms = async () => {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h3 className="text-sm font-semibold">Retention Status</h3>
-                <p className="text-xs text-muted-foreground">Manual cleanup first converts old failures into incident history, then deletes raw monitoring rows.</p>
+                <p className="text-xs text-muted-foreground">Read-only retention status. Counts are estimates; use the reviewed CLI preview before deleting history.</p>
               </div>
-              <Button variant="secondary" disabled={runningRetention} onClick={handleRunRetention}>
+              <Button variant="secondary" disabled={true} onClick={handleRunRetention}>
                 {runningRetention ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
-                Run Cleanup Now
+                Cleanup via CLI only
               </Button>
             </div>
             <div className="grid gap-3 md:grid-cols-3">
@@ -403,11 +420,10 @@ const handleTestSms = async () => {
           <section className="rounded-xl border bg-card p-6 shadow-sm space-y-3">
             <h3 className="text-sm font-semibold">Backend API</h3>
             <div className="grid gap-1">
-              <Label>Currently connected to</Label>
+              <Label>Configured API endpoint</Label>
               <code className="text-xs px-3 py-2 rounded bg-muted">{API_BASE_URL}</code>
               <p className="text-xs text-muted-foreground">
-                Override at runtime by setting <code>localStorage.api_base_url</code> in the browser
-                console, or at build time with <code>VITE_API_BASE_URL</code>.
+                Authenticated settings request: {loadError?"Failed":"Successful"}. Background collectors: {data.background_collectors_enabled?"Enabled":"Disabled"}.
               </p>
             </div>
           </section>
@@ -415,9 +431,9 @@ const handleTestSms = async () => {
       </Tabs>
 
       <div className="mt-6">
-        <Button onClick={handleSave} disabled={saving} className="gradient-primary text-primary-foreground">
+        <Button onClick={handleSave} disabled={saving||!secure||loadError||tab==="api"} className="gradient-primary text-primary-foreground">
           {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
-          Save Settings
+          Save Current Tab
         </Button>
       </div>
     </DashboardLayout>
