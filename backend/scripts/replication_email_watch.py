@@ -27,10 +27,6 @@ def config():
         if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
             raise RuntimeError("Wrong monitoring database")
         cfg = _load_config(db)
-    # Explicit environment wins over stale database settings.
-    for key, env in (("api_key","RESEND_API_KEY"),("from_email","ALERT_EMAIL_FROM"),("admin_emails","ADMIN_EMAILS")):
-        if os.environ.get(env, "").strip():
-            cfg[key] = os.environ[env].strip()
     recipients = sorted(set(x.strip() for x in str(cfg.get("admin_emails") or "").replace(";",",").split(",") if x.strip()))
     if not cfg.get("api_key") or not cfg.get("from_email") or not recipients:
         raise RuntimeError("Missing RESEND_API_KEY, ALERT_EMAIL_FROM or ADMIN_EMAILS")
