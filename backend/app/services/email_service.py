@@ -27,6 +27,8 @@ def _load_config(db: Session) -> Dict[str, Any]:
                     cfg[dst] = v
     except Exception:
         pass
+    from app.services.email_config import read_override
+    cfg.update(read_override())
     return cfg
 
 
@@ -57,9 +59,9 @@ def send_email(db: Session, to: str, subject: str, html: str, center_id: Optiona
                 except Exception:
                     provider_id = None
             else:
-                err = f"HTTP {r.status_code}: {r.text[:300]}"
+                err = f"Resend HTTP {r.status_code}; check provider logs, API key and verified sender domain"
         except Exception as exc:
-            err = str(exc)
+            err = f"Resend connection failed ({type(exc).__name__})"
     try:
         db.execute(text("""
             INSERT INTO admin_notifications (id, alert_id, channel, recipient, status, sent_at)
