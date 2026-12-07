@@ -14,7 +14,7 @@ import { exportReportsCSV, exportReportsExcel, exportReportsPDF, exportOperation
 
 const SyncStatusBadge = ({ status }: { status: "full" | "partial" | "none" }) => {
   const map = {
-    full: { label: "Full Sync", cls: "bg-success/15 text-success border-success/30" },
+    full: { label: "No thread failure observed", cls: "bg-success/15 text-success border-success/30" },
     partial: { label: "Partial", cls: "bg-warning/15 text-warning border-warning/30" },
     none: { label: "No Data", cls: "bg-destructive/15 text-destructive border-destructive/30" },
   };
@@ -120,8 +120,8 @@ const ReportsPage = () => {
         if (cd.sync_status === "full") existing.full++;
         else if (cd.sync_status === "partial") existing.partial++;
         else existing.none++;
-        existing.totalRows += cd.rows_synced;
-        existing.totalMb += cd.data_volume_mb;
+        existing.totalRows += cd.rows_synced ?? 0;
+        existing.totalMb += cd.data_volume_mb ?? 0;
         map.set(cd.center_id, existing);
       });
     });
@@ -391,9 +391,9 @@ const ReportsPage = () => {
                         <td className="p-3">{r.io_down ? <XCircle className="w-4 h-4 text-destructive" /> : <CheckCircle className="w-4 h-4 text-success" />}</td>
                         <td className="p-3">{r.sql_down ? <XCircle className="w-4 h-4 text-destructive" /> : <CheckCircle className="w-4 h-4 text-success" />}</td>
                         <td className="p-3"><span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${state.cls}`}>{r.both_down && <ShieldAlert className="w-3 h-3" />}{state.label}</span></td>
-                        <td className="p-3 text-xs"><Badge variant="outline" className="gap-1"><MessageSquare className="w-3 h-3" />{r.sms_sent}</Badge></td>
+                        <td className="p-3 text-xs"><Badge variant="outline" className="gap-1"><MessageSquare className="w-3 h-3" />{r.sms_sent ?? "Unavailable"}</Badge></td>
                         <td className="p-3 text-xs">{r.sms_delivered}/{r.sms_sent}</td>
-                        <td className="p-3">{r.head_notified ? <Badge variant="default" className="gap-1"><CheckCircle className="w-3 h-3" />Yes</Badge> : <Badge variant="destructive" className="gap-1"><XCircle className="w-3 h-3" />No</Badge>}</td>
+                        <td className="p-3">{r.head_notified == null ? "Unavailable" : r.head_notified ? <Badge variant="default" className="gap-1"><CheckCircle className="w-3 h-3" />Yes</Badge> : <Badge variant="destructive" className="gap-1"><XCircle className="w-3 h-3" />No</Badge>}</td>
                       </tr>
                     );
                   })}
@@ -466,12 +466,12 @@ const ReportsPage = () => {
                 <tr className="border-b bg-muted/50">
                   <th className="text-left p-3 font-semibold text-muted-foreground">Health Center</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Days Tracked</th>
-                  <th className="text-left p-3 font-semibold text-muted-foreground">Full Sync</th>
+                  <th className="text-left p-3 font-semibold text-muted-foreground">No thread failure observed</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Partial</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">No Data</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Total Rows</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Total Data (MB)</th>
-                  <th className="text-left p-3 font-semibold text-muted-foreground">Sync Rate</th>
+                  <th className="text-left p-3 font-semibold text-muted-foreground">Observed healthy-day rate</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Backup</th>
                 </tr>
               </thead>
@@ -488,8 +488,8 @@ const ReportsPage = () => {
                       <td className="p-3"><span className="text-success font-semibold">{c.full}</span></td>
                       <td className="p-3"><span className="text-warning font-semibold">{c.partial}</span></td>
                       <td className="p-3"><span className="text-destructive font-semibold">{c.none}</span></td>
-                      <td className="p-3 text-muted-foreground">{c.totalRows.toLocaleString()}</td>
-                      <td className="p-3 text-muted-foreground">{c.totalMb.toFixed(1)}</td>
+                      <td className="p-3 text-muted-foreground">{"Not measured"}</td>
+                      <td className="p-3 text-muted-foreground">{"Not measured"}</td>
                       <td className="p-3"><span className={`font-bold ${rateColor}`}>{rate}%</span></td>
                       <td className="p-3">
                         {hc?.last_backup ? <BackupStatusBadge status={hc.last_backup.status} /> : <span className="text-xs text-muted-foreground/50">—</span>}
@@ -512,7 +512,7 @@ const ReportsPage = () => {
                 <tr className="border-b bg-muted/50">
                   <th className="text-left p-3 font-semibold text-muted-foreground w-8"></th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Date</th>
-                  <th className="text-left p-3 font-semibold text-muted-foreground">Full Sync</th>
+                  <th className="text-left p-3 font-semibold text-muted-foreground">No thread failure observed</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Partial</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">No Data</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Volume (GB)</th>
@@ -531,8 +531,8 @@ const ReportsPage = () => {
                       <td className="p-3"><span className="text-success font-semibold">{r.full_sync_centers}</span></td>
                       <td className="p-3"><span className="text-warning font-semibold">{r.partial_centers}</span></td>
                       <td className="p-3"><span className="text-destructive font-semibold">{r.no_data_centers}</span></td>
-                      <td className="p-3 text-muted-foreground">{r.total_data_volume_gb}</td>
-                      <td className="p-3 text-muted-foreground">{r.total_rows_synced.toLocaleString()}</td>
+                      <td className="p-3 text-muted-foreground">{r.total_data_volume_gb ?? "Not measured"}</td>
+                      <td className="p-3 text-muted-foreground">{r.total_rows_synced?.toLocaleString() ?? "Not measured"}</td>
                       <td className="p-3">
                         <Button variant="ghost" size="sm" onClick={(e) => e.stopPropagation()}><FileText className="w-3.5 h-3.5" /></Button>
                       </td>
@@ -552,7 +552,7 @@ const ReportsPage = () => {
                                     className="text-xs h-7"
                                     onClick={() => setCenterFilter(f)}
                                   >
-                                    {f === "all" ? "All" : f === "full" ? "Full Sync" : f === "partial" ? "Partial" : "No Data"}
+                                    {f === "all" ? "All" : f === "full" ? "No thread failure observed" : f === "partial" ? "Partial" : "No Data"}
                                   </Button>
                                 ))}
                               </div>
@@ -564,7 +564,7 @@ const ReportsPage = () => {
                                   <th className="text-left p-2 font-semibold text-muted-foreground">Status</th>
                                   <th className="text-left p-2 font-semibold text-muted-foreground">Rows Synced</th>
                                   <th className="text-left p-2 font-semibold text-muted-foreground">Data (MB)</th>
-                                  <th className="text-left p-2 font-semibold text-muted-foreground">Last Sync</th>
+                                  <th className="text-left p-2 font-semibold text-muted-foreground">Last observation</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -572,8 +572,8 @@ const ReportsPage = () => {
                                   <tr key={cd.center_id} className="border-b last:border-0">
                                     <td className="p-2 font-medium text-card-foreground">{cd.center_name}</td>
                                     <td className="p-2"><SyncStatusBadge status={cd.sync_status} /></td>
-                                    <td className="p-2 text-muted-foreground">{cd.rows_synced.toLocaleString()}</td>
-                                    <td className="p-2 text-muted-foreground">{cd.data_volume_mb}</td>
+                                    <td className="p-2 text-muted-foreground">{cd.rows_synced?.toLocaleString() ?? "Not measured"}</td>
+                                    <td className="p-2 text-muted-foreground">{cd.data_volume_mb ?? "Not measured"}</td>
                                     <td className="p-2 text-muted-foreground">{cd.last_sync_time ? new Date(cd.last_sync_time).toLocaleTimeString() : "—"}</td>
                                   </tr>
                                 ))}
