@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchDatabaseIntegritySummary, fetchCentersLive } from "@/lib/api";
+import { fetchCentersLive } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -7,12 +7,6 @@ import { Database, ShieldCheck, AlertTriangle } from "lucide-react";
 import { LIVE_QUERY_OPTIONS } from "@/lib/query";
 
 export function DatabaseIntegrityPanel() {
-  const { data } = useQuery({
-    queryKey: ["database-integrity-summary"],
-    queryFn: async () => (await fetchDatabaseIntegritySummary()).data,
-    ...LIVE_QUERY_OPTIONS,
-    refetchInterval: 60000,
-  });
 
   const { data: liveCenters } = useQuery({
     queryKey: ["centers-live"],
@@ -30,14 +24,14 @@ export function DatabaseIntegrityPanel() {
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-sm">
           <Database className="h-4 w-4 text-primary" />
-          Database Integrity & Drift
+          Orders integrity verification
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-2xl font-bold">{verified ? `${score.toFixed(1)}%` : "—"}</p>
-            <p className="text-xs text-muted-foreground">Local vs cloud data match score</p>
+            <p className="text-xs text-muted-foreground">Record-level equality not yet measured</p>
           </div>
           <Badge variant={!verified || score >= 90 ? "secondary" : "destructive"} className="gap-1">
             {score >= 90 ? <ShieldCheck className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
@@ -46,10 +40,10 @@ export function DatabaseIntegrityPanel() {
         </div>
         {verified && <Progress value={score} className="h-2" />}
         <div className="grid grid-cols-2 gap-2 text-xs">
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Databases</p><p className="font-bold">{data?.total_databases ?? "—"}</p></div>
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Drifting</p><p className="font-bold text-warning">{data?.drifting ?? "—"}</p></div>
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Healthy</p><p className="font-bold text-success">{data?.healthy ?? "—"}</p></div>
-          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Critical</p><p className="font-bold text-destructive">{data?.critical_drift ?? "—"}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Databases</p><p className="font-bold">{centers.length}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Estimates differ</p><p className="font-bold text-warning">{centers.filter((c:any)=>c.orders_diagnostics?.orders_estimated_difference != null && Number(c.orders_diagnostics.orders_estimated_difference)!==0).length}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Zero reported lag</p><p className="font-bold text-success">{centers.filter((c:any)=>c.orders_diagnostics?.replication_lag_seconds===0).length}</p></div>
+          <div className="rounded-xl border p-3"><p className="text-muted-foreground">Unverified integrity</p><p className="font-bold">{centers.length}</p></div>
         </div>
         <div className="border-t pt-3 space-y-3">
           <p className="font-semibold text-sm">Orders-only verification & server clocks</p>
