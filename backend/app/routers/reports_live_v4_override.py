@@ -29,7 +29,10 @@ def operational_live_report(from_:date|None=Query(None,alias="from"),to:date|Non
           SUM(CASE WHEN r.sql_running IN ('No','OFF') THEN 1 ELSE 0 END) AS sql_down_count,
           SUM(CASE WHEN r.io_running IN ('No','OFF','Connecting','CONNECTING') AND r.sql_running IN ('No','OFF') THEN 1 ELSE 0 END) AS both_count
        FROM cloud_replica_reports r JOIN health_centers h
-         ON r.foss_id=h.foss_id AND r.db_name=h.database_name AND r.channel_name=h.replication_channel AND r.source_host=h.source_host
+         ON BINARY r.foss_id=BINARY h.foss_id
+         AND BINARY r.db_name=BINARY h.database_name
+         AND BINARY r.channel_name=BINARY h.replication_channel
+         AND BINARY r.source_host=BINARY h.source_host
        WHERE r.checked_at>=:lo AND r.checked_at<:hi
        GROUP BY day,h.id,h.name,h.foss_id,h.phone_contact_1,h.phone_number_1
        ORDER BY day DESC,h.name
