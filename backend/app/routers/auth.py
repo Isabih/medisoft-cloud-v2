@@ -32,6 +32,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if not pwd_context.verify(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
+    from app.services.audit_service import log_audit
+    log_audit(db,"auth.login",target_type="user",target_id=str(user["id"]),actor=user["username"],details="Successful dashboard login")
     return {
         "access_token": issue_token(user["id"]),
         "token_type": "bearer",
