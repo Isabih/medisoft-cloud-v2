@@ -47,7 +47,7 @@ export default function AuditLogsPage() {
   const [outcome, setOutcome] = useState<string>("all");
   const [search, setSearch] = useState("");
 
-  const { data: rows = [], isFetching, refetch } = useQuery<LogRow[]>({
+  const { data: rows = [], isFetching, isError, refetch } = useQuery<LogRow[]>({
     queryKey: ["audit-logs", outcome],
     queryFn: async () =>
       (
@@ -76,7 +76,7 @@ export default function AuditLogsPage() {
     <DashboardLayout>
       <PageHeader
         title="Audit Log"
-        subtitle="Every triggered action — resync, SMS, backup updates — with timestamp, actor and outcome."
+        subtitle="Recorded administrative actions with timestamp, actor and outcome."
       >
         <Button size="sm" variant="outline" onClick={() => refetch()}>
           <RefreshCw className={`mr-1 h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />
@@ -121,7 +121,7 @@ export default function AuditLogsPage() {
                 </tr>
               </thead>
               <tbody>
-                {isFetching && rows.length === 0 ? (
+                {isError ? <tr><td colSpan={6} className="p-6 text-destructive">Audit log request failed. Check API access and backend logs.</td></tr> : isFetching && rows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="p-8 text-center">
                       <Loader2 className="inline h-5 w-5 animate-spin text-muted-foreground" />
