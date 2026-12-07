@@ -40,7 +40,7 @@ def compare_orders(db, center):
             result["count_similarity_percent"]=round(100*min(a,b)/max(a,b),2) if max(a,b)>0 else 100
         # Exact cloud count only when explicitly requested by server configuration.
         if os.getenv("MEDISOFT_ORDERS_EXACT_COUNT","false").lower()=="true":
-            result["cloud_orders_exact"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders`")).scalar()
+            result["cloud_orders_exact"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(`order_id`) FROM `{name}`.`orders`")).scalar()
             result["exact_reason"]="Measured cloud count"
         date_col=os.getenv("MEDISOFT_ORDERS_DATE_COLUMN","date")
         basis=os.getenv("MEDISOFT_ORDERS_DATE_BASIS","Africa/Kigali")
@@ -69,7 +69,7 @@ def compare_orders(db, center):
                     return result
                 zone=ZoneInfo(basis)
                 lo,hi=start.astimezone(zone).replace(tzinfo=None),end.astimezone(zone).replace(tzinfo=None)
-            result["cloud_orders_today"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `{name}`.`orders` WHERE `{date_col}` >= :lo AND `{date_col}` < :hi"),{"lo":lo,"hi":hi}).scalar()
+            result["cloud_orders_today"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(`{date_col}`) FROM `{name}`.`orders` WHERE `{date_col}` >= :lo AND `{date_col}` < :hi"),{"lo":lo,"hi":hi}).scalar()
             result["today_reason"]="Cloud replica, Kigali calendar day"
     except SQLAlchemyError as exc:
         db.rollback()
