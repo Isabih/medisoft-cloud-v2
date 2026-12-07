@@ -170,6 +170,8 @@ def centers_live(db: Session = Depends(get_db)):
         local_estimate = telemetry.get("orders_estimated_rows")
         estimated_difference = (local_estimate - cloud_orders_estimate
                                 if local_estimate is not None and cloud_orders_estimate is not None else None)
+        from app.services.orders_comparison_safe import compare_orders
+        comparison = compare_orders(db, {**hc, **telemetry, "database_name":schema_name})
         orders_diagnosis = {
             "schema_exists": bool(order_columns),
             "columns": order_columns,
@@ -184,7 +186,10 @@ def centers_live(db: Session = Depends(get_db)):
             "orders_local_count": telemetry.get("orders_estimated_rows"),
             "orders_local_size_mb": telemetry.get("orders_size_mb"),
             "orders_count_basis": "agent_estimate",
-            "orders_cloud_count": None,
+            "orders_cloud_count": comparison.get("cloud_orders_exact"),
+            "orders_cloud_today": comparison.get("cloud_orders_today"),
+            "orders_today_reason": comparison.get("today_reason"),
+            "count_similarity_percent": comparison.get("count_similarity_percent"),
             "orders_cloud_estimate": cloud_orders_estimate,
             "orders_cloud_size_mb": cloud_orders_size,
             "orders_estimated_difference": estimated_difference,
@@ -267,7 +272,7 @@ def centers_live(db: Session = Depends(get_db)):
             "drift_reason": "Orders comparison not verified",
             "drift_summary": "Orders comparison not verified",
 
-            "orders_today": None,
+            "orders_today": comparison.get("cloud_orders_today"),
             "success_rate": None,
             "risk_score": None,
             "health_score": None,
