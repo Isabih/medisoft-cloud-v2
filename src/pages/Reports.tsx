@@ -60,7 +60,7 @@ const ReportsPage = () => {
     queryFn: async () => (await fetchBackups()).data,
   });
 
-  const { data: opRows = [], isLoading: loadingOp } = useQuery<OperationalRow[]>({
+  const { data: opRows = [], isLoading: loadingOp, isError: opError, error: opFailure, refetch: retryOp } = useQuery<OperationalRow[]>({
     queryKey: ["operational-report", opFrom, opTo],
     queryFn: async () => (await fetchOperationalReport({ from: opFrom, to: opTo })).data,
   });
@@ -79,9 +79,9 @@ const ReportsPage = () => {
   }, [centers]);
 
   const districtsForProvince = React.useMemo(() => {
-    if (opProvince === "all") return [];
+
     const set = new Set<string>();
-    centers.forEach((c) => { if (c.province === opProvince && c.district) set.add(c.district); });
+    centers.forEach((c) => { if ((opProvince === "all" || c.province === opProvince) && c.district) set.add(c.district); });
     return Array.from(set).sort();
   }, [centers, opProvince]);
 
@@ -154,7 +154,7 @@ const ReportsPage = () => {
 
   return (
     <DashboardLayout>
-      <PageHeader title="Reports" subtitle="Daily auto-generated sync & operational reports">
+      <PageHeader title="Reports" subtitle="Recorded operational observations; historical sync totals require verified measurements">
         <div className="flex flex-wrap gap-2">
           <Select value={reportView} onValueChange={(v) => setReportView(v as any)}>
             <SelectTrigger className="w-[200px]"><SelectValue /></SelectTrigger>
@@ -180,6 +180,7 @@ const ReportsPage = () => {
         </div>
       </PageHeader>
 
+      {reportView === "operational" && opError && <div className="rounded-xl border border-destructive/40 p-4 text-sm"><p className="font-semibold text-destructive">Operational report request failed</p><p>{String((opFailure as any)?.response?.data?.detail ?? (opFailure as Error)?.message ?? "Check backend logs")}</p><Button variant="outline" size="sm" onClick={()=>retryOp()}>Retry report</Button></div>}
       {reportView === "incidents" ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
@@ -252,7 +253,7 @@ const ReportsPage = () => {
             </div>
             <div>
               <label className="block text-[11px] uppercase tracking-wider text-muted-foreground mb-1">District</label>
-              <Select value={opDistrict} onValueChange={setOpDistrict} disabled={opProvince === "all"}>
+              <Select value={opDistrict} onValueChange={setOpDistrict} >
                 <SelectTrigger className="h-9 w-[160px]"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Districts</SelectItem>
@@ -371,7 +372,7 @@ const ReportsPage = () => {
                   {loadingOp && filteredOp.length === 0 ? (
                     <tr><td colSpan={10} className="text-center p-8"><Loader2 className="w-5 h-5 animate-spin inline" /></td></tr>
                   ) : filteredOp.length === 0 ? (
-                    <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">No data for this range.</td></tr>
+                    <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">No recorded observations for this range (or see request error above).</td></tr>
                   ) : filteredOp.map((r, i) => {
                     const state = r.both_down ? { label: "BOTH DOWN", cls: "bg-destructive text-destructive-foreground" }
                       : r.io_down ? { label: "IO DOWN", cls: "bg-destructive/20 text-destructive border border-destructive/40" }
