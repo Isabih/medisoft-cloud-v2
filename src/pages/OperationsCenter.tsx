@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { fetchOperationsSummary, fetchOperationsMap, fetchCentersLive } from "@/lib/api";
 import { LIVE_QUERY_OPTIONS } from "@/lib/query";
+import { PROVINCES_DISTRICTS } from "@/lib/types";
 import type { OperationsSummary, CenterMapPoint, CenterLive } from "@/lib/types";
 import {
   Building2, Wifi, WifiOff, CheckCircle2, XCircle,
@@ -16,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
 
+const regionKey=(v:unknown)=>String(v??"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\b(province|district|city|ville|de|of)\b/g,"").replace(/[^a-z]/g,"").replace(/^(nord|north)$/,"northern").replace(/^(sud|south)$/,"southern").replace(/^(est|east)$/,"eastern").replace(/^(ouest|west)$/,"western");
 const Stat = ({
   title, value, icon, tone = "default", hint,
 }: {
@@ -79,7 +81,7 @@ export default function OperationsCenter() {
     try {
       const r=await api.post("/backups/export",credentials,{params:{center_id:c.id},timeout:750000});
       setReady(old=>({...old,[c.id]:r.data.export_id}));
-    } catch {setExportError("Export failed. Verify credentials and server configuration.");}
+    } catch(e:any) {setExportError(typeof e?.response?.data?.detail==="string"?e.response.data.detail:"Export request failed. Check server logs.");}
     finally {setExporting(null);}
   }
   async function saveFile(path:string,name:string) {
@@ -133,11 +135,11 @@ export default function OperationsCenter() {
   const scored = [...centers]
     .map((c) => ({ ...c, score: Number(c.health_score ?? 0) }))
     .sort((a, b) => a.score - b.score);
-  const worst = scored.filter(c=>c.status !== "online" && (!province||c.province===province) && (!district||c.district===district) && c.name.toLowerCase().includes(mapSearch.toLowerCase())).slice(0, 6);
+  const worst = scored.filter(c=>c.status !== "online" && (!province||regionKey(c.province)===regionKey(province)||PROVINCES_DISTRICTS[province as keyof typeof PROVINCES_DISTRICTS]?.some(x=>regionKey(x)===regionKey(c.district))) && (!district||regionKey(c.district)===regionKey(district)) && c.name.toLowerCase().includes(mapSearch.toLowerCase())).slice(0, 6);
 
-  const provinces=Array.from(new Set(points.map(p=>p.province).filter(Boolean))).sort();
-  const districts=Array.from(new Set(points.filter(p=>!province||p.province===province).map(p=>p.district).filter(Boolean))).sort();
-  const regionPoints=points.filter(p=>(!province||p.province===province)&&(!district||p.district===district)&&p.name.toLowerCase().includes(mapSearch.toLowerCase())).sort((a,b)=>String(a.province??"").localeCompare(String(b.province??""))||String(a.district??"").localeCompare(String(b.district??""))||a.name.localeCompare(b.name));
+  const provinces=Object.keys(PROVINCES_DISTRICTS).sort();
+  const districts=(province?PROVINCES_DISTRICTS[province as keyof typeof PROVINCES_DISTRICTS]??[]:Object.values(PROVINCES_DISTRICTS).flat()).slice().sort();
+  const regionPoints=points.filter(p=>(!province||regionKey(p.province)===regionKey(province)||PROVINCES_DISTRICTS[province as keyof typeof PROVINCES_DISTRICTS]?.some(x=>regionKey(x)===regionKey(p.district)))&&(!district||regionKey(p.district)===regionKey(district))&&p.name.toLowerCase().includes(mapSearch.toLowerCase())).sort((a,b)=>String(a.province??"").localeCompare(String(b.province??""))||String(a.district??"").localeCompare(String(b.district??""))||a.name.localeCompare(b.name));
   const withCoords = regionPoints.filter(p=>p.latitude!=null&&p.longitude!=null&&Number.isFinite(Number(p.latitude))&&Number.isFinite(Number(p.longitude))&&Number(p.latitude)>=-3&&Number(p.latitude)<=-1&&Number(p.longitude)>=28&&Number(p.longitude)<=31).length;
 
   return (
@@ -220,7 +222,7 @@ export default function OperationsCenter() {
             </div>
             {exportError && <p className="text-destructive">{exportError}</p>}
             {inventory.isError && <p className="text-destructive">Inventory unavailable.</p>}
-            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr>{["Health center","Database","Status","Latest file","Size","Age","Actions"].map(h=><th key={h} className="p-3 text-left font-semibold whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=>{const b=c[kind];return <tr key={c.id} className="border-t hover:bg-muted/30"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{b?.status==="found_unverified"?(b.age_minutes>(kind==="hourly"?90:1500)?"Stale · unverified":"Found · unverified"):b?.status==="unavailable"?"Access unavailable":b?.status==="missing"?"Missing":"Unknown"}</td><td className="p-3 text-xs">{b?.filename??"—"}</td><td className="p-3 whitespace-nowrap">{b?.size_mb==null?"—":b.size_mb+" MB"}</td><td className="p-3 whitespace-nowrap">{b?.age_minutes==null?"—":b.age_minutes<60?Math.round(b.age_minutes)+" min":(b.age_minutes/60).toFixed(1)+" h"}</td><td className="p-3"><Link className="text-primary underline" to={`/monitoring?center=${c.id}`}>Monitoring</Link><div className="mt-2"><button className="rounded-md border px-3 py-1 text-xs font-semibold disabled:opacity-50" disabled={!inventory.data?.export_enabled || exporting!==null} onClick={()=>downloadExport(c)}>{exporting===c.id?<span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-current border-r-transparent animate-spin"/>{ready[c.id]?"Downloading…":"Exporting…"}</span>:ready[c.id]?"Download export":"Export database"}</button>{b?.filename && <button className="ml-2 rounded-md border px-3 py-1 text-xs" onClick={()=>saveFile("/backups/download/"+c.id+"/"+kind,b.filename).catch(()=>setExportError("Backup download failed; verify file permissions."))}>Download backup</button>}</div></td></tr>})}</tbody></table></div>
+            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr>{["Health center","Database","Status","Latest file","Size","Age","Actions"].map(h=><th key={h} className="p-3 text-left font-semibold whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=>{const b=c[kind];return <tr key={c.id} className="border-t hover:bg-muted/30"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{b?.status==="found_unverified"?(b.age_minutes>(kind==="hourly"?90:1500)?"Stale · unverified":"Found · unverified"):b?.status==="unavailable"?"Access unavailable":b?.status==="missing"?"Missing":"Unknown"}</td><td className="p-3 text-xs">{b?.filename??"—"}</td><td className="p-3 whitespace-nowrap">{b?.size_mb==null?"—":b.size_mb+" MB"}</td><td className="p-3 whitespace-nowrap">{b?.age_minutes==null?"—":b.age_minutes<60?Math.round(b.age_minutes)+" min":(b.age_minutes/60).toFixed(1)+" h"}</td><td className="p-3"><Link className="text-primary underline" to={`/monitoring?center=${c.id}`}>Monitoring</Link><div className="mt-2"><button className="rounded-md border px-3 py-1 text-xs font-semibold disabled:opacity-50" disabled={!inventory.data?.export_enabled || exporting!==null || window.location.protocol!=="https:"} onClick={()=>downloadExport(c)}>{exporting===c.id?<span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-current border-r-transparent animate-spin"/>{ready[c.id]?"Downloading…":"Exporting…"}</span>:ready[c.id]?"Download export":"Export database"}</button>{b?.filename && <button className="ml-2 rounded-md border px-3 py-1 text-xs" disabled={window.location.protocol!=="https:"} onClick={()=>saveFile("/backups/download/"+c.id+"/"+kind,b.filename).catch(()=>setExportError("Backup download failed; verify file permissions."))}>Download backup</button>}</div></td></tr>})}</tbody></table></div>
             <p className="text-xs text-muted-foreground">File discovery is not restore verification. Database extraction requires a configured export worker.</p>
           </CardContent>
         </Card>}
