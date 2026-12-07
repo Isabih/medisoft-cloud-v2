@@ -63,7 +63,7 @@ def operational_report(
                     SUM(CASE WHEN LOWER(COALESCE(sr.sql_running,'')) NOT IN ('yes','on') THEN 1 ELSE 0 END) AS sql_down_count,
                     COUNT(*) AS sample_count
                 FROM source_agent_reports sr
-                JOIN health_centers hc ON hc.foss_id = sr.foss_id
+                JOIN health_centers hc ON BINARY hc.foss_id = BINARY sr.foss_id AND BINARY hc.database_name = BINARY sr.db_name AND BINARY hc.replication_channel = BINARY sr.channel_name
                 WHERE 1=1 {where_date}
                 GROUP BY DATE(sr.created_at), hc.id
                 ORDER BY day DESC, center_name
