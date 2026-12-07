@@ -49,13 +49,13 @@ export function exportHealthCentersExcel(centers: HealthCenter[]) {
 // ─── Reports Export ───
 
 export function exportReportsCSV(reports: DailyReport[]) {
-  const headers = ["Date", "Full Sync Centers", "Partial Centers", "No Data Centers", "Volume (GB)", "Rows Synced"];
+  const headers = ["Date", "No thread failure observed Centers", "Partial Centers", "No Data Centers", "Volume (GB)", "Rows Synced"];
   const rows = reports.map((r) => [r.date, r.full_sync_centers, r.partial_centers, r.no_data_centers, r.total_data_volume_gb, r.total_rows_synced]);
   downloadBlob(new Blob([arrayToCSV(headers, rows)], { type: "text/csv;charset=utf-8;" }), `reports_daily_${new Date().toISOString().split("T")[0]}.csv`);
 }
 
 export function exportReportsExcel(reports: DailyReport[]) {
-  const headers = ["Date", "Full Sync", "Partial", "No Data", "Volume (GB)", "Rows Synced"];
+  const headers = ["Date", "No thread failure observed", "Partial", "No Data", "Volume (GB)", "Rows Synced"];
   let html = `<html><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>`;
   reports.forEach((r) => {
     html += `<tr><td>${r.date}</td><td>${r.full_sync_centers}</td><td>${r.partial_centers}</td><td>${r.no_data_centers}</td><td>${r.total_data_volume_gb}</td><td>${r.total_rows_synced}</td></tr>`;
@@ -70,9 +70,9 @@ export function exportReportsPDF(reports: DailyReport[]) {
   if (!w) return;
   let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Daily Sync Reports</title><style>body{font-family:Arial,sans-serif;padding:20px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #ccc;padding:8px;text-align:left;font-size:13px}th{background:#0d9488;color:#fff}h1{color:#0d9488;font-size:20px}h2{font-size:14px;color:#666;margin-top:4px}</style></head><body>`;
   html += `<h1>Medisoft — Daily Sync Reports</h1><h2>Generated: ${new Date().toLocaleString()}</h2>`;
-  html += `<table><thead><tr><th>Date</th><th>Full Sync</th><th>Partial</th><th>No Data</th><th>Volume (GB)</th><th>Rows Synced</th></tr></thead><tbody>`;
+  html += `<table><thead><tr><th>Date</th><th>No thread failure observed</th><th>Partial</th><th>No Data</th><th>Volume (GB)</th><th>Rows Synced</th></tr></thead><tbody>`;
   reports.forEach((r) => {
-    html += `<tr><td>${r.date}</td><td>${r.full_sync_centers}</td><td>${r.partial_centers}</td><td>${r.no_data_centers}</td><td>${r.total_data_volume_gb}</td><td>${r.total_rows_synced.toLocaleString()}</td></tr>`;
+    html += `<tr><td>${r.date}</td><td>${r.full_sync_centers}</td><td>${r.partial_centers}</td><td>${r.no_data_centers}</td><td>${r.total_data_volume_gb}</td><td>${(r.total_rows_synced?.toLocaleString() ?? "Not measured")}</td></tr>`;
   });
   html += `</tbody></table><script>setTimeout(()=>{window.print();},500)<\/script></body></html>`;
   w.document.write(html);
@@ -120,7 +120,7 @@ const opRow = (r: OperationalRow) => [
   r.both_down ? "Yes" : "No",
   r.outdated ? "Yes" : "No",
   r.sms_sent, r.sms_delivered, r.sms_to_head, r.sms_to_admin,
-  r.head_notified ? "Yes" : "No",
+  r.head_notified == null ? "Unavailable" : r.head_notified ? "Yes" : "No",
 ];
 
 export function exportOperationalCSV(rows: OperationalRow[]) {
