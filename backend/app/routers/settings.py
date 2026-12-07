@@ -85,6 +85,8 @@ def update_settings(payload:dict,request:Request,db:Session=Depends(get_db)):
     elif fields:
         db.execute(text("UPDATE settings SET "+", ".join(k+"=:"+k for k in fields)+" WHERE id=1"),fields)
         db.commit()
+    from app.services.audit_service import log_audit
+    log_audit(db,"settings.update",target_type="settings",actor=request.state.actor_id,details="Updated fields: "+", ".join(sorted(payload)))
     return get_settings(db)
 
 class TestRequest(BaseModel):
@@ -103,7 +105,10 @@ def test_email(req:TestRequest,request:Request,db:Session=Depends(get_db)):
     if not EMAIL_RE.fullmatch(req.to) or len(req.to)>254: raise HTTPException(422,"Invalid recipient")
     throttle("email")
     from app.services.email_service import send_test_email
-    return send_test_email(db,req.to)
+    result=send_test_email(db,req.to)
+    from app.services.audit_service import log_audit
+    log_audit(db,"email.test",target_type="settings",actor=request.state.actor_id,outcome="success" if result.get("status")=="sent" else "failure",details="Resend test request")
+    return result
 
 @router.post("/sms/test")
 def test_sms(req:TestRequest,request:Request,db:Session=Depends(get_db)):
