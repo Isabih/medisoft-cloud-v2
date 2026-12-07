@@ -8,13 +8,15 @@ import { LIVE_QUERY_OPTIONS } from "@/lib/query";
 
 export function DatabaseIntegrityPanel() {
 
-  const { data: liveCenters } = useQuery({
+  const { data: liveCenters, isError, refetch } = useQuery({
     queryKey: ["centers-live"],
     queryFn: async () => (await fetchCentersLive()).data,
     ...LIVE_QUERY_OPTIONS,
     refetchInterval: 60000,
   });
   const centers = Array.isArray(liveCenters) ? liveCenters : [];
+  const estimates=centers.map((c:any)=>c.orders_diagnostics?.count_similarity_percent).filter((n:any)=>typeof n==="number" && Number.isFinite(n));
+  const average=estimates.length?estimates.reduce((a:number,b:number)=>a+b,0)/estimates.length:null;
   const verified = false; // Legacy aggregate scores are not checkpointed orders comparisons.
   const score = 0;
   const status = !verified ? "Not verified" : score >= 90 ? "Healthy" : score >= 70 ? "Minor Drift" : score >= 40 ? "Major Drift" : "Critical Drift";
@@ -28,10 +30,11 @@ export function DatabaseIntegrityPanel() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        {isError&&<div className="text-sm text-destructive">Integrity request failed. <button className="underline" onClick={()=>refetch()}>Retry</button></div>}
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-2xl font-bold">{verified ? `${score.toFixed(1)}%` : "—"}</p>
-            <p className="text-xs text-muted-foreground">Record-level equality not yet measured</p>
+            <p className="text-2xl font-bold">{average==null?"—":`${average.toFixed(2)}%`}</p>
+            <p className="text-xs text-muted-foreground">Mean estimated count similarity (not record equality)</p>
           </div>
           <Badge variant={!verified || score >= 90 ? "secondary" : "destructive"} className="gap-1">
             {score >= 90 ? <ShieldCheck className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
@@ -66,6 +69,8 @@ export function DatabaseIntegrityPanel() {
               <p>Cloud orders estimate: {d.orders_cloud_estimate?.toLocaleString() ?? "Unavailable"}</p>
               <p>Estimated local minus cloud rows: {d.orders_estimated_difference?.toLocaleString() ?? "Unavailable"}</p>
               <p>Cloud orders size: {d.orders_cloud_size_mb == null ? "Unavailable" : `${Number(d.orders_cloud_size_mb).toFixed(2)} MB`}</p>
+              <p>Cloud orders today: {d.orders_cloud_today?.toLocaleString() ?? d.orders_today_reason ?? "Unavailable"}</p>
+              <p>Estimated count similarity: {d.count_similarity_percent==null?"Unavailable":`${d.count_similarity_percent}%`}</p>
               <p>Cloud orders count: {d.orders_cloud_count?.toLocaleString() ?? "Unavailable"}</p>
               <p>Orders comparison: {d.comparison_reason}</p>
               {center.io_diagnostics?.reason && <p>IO diagnosis: {center.io_diagnostics.reason}</p>}
