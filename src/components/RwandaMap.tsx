@@ -102,7 +102,7 @@ export function RwandaMap({ points, height = 480, province = "", district = "" }
     const region=district||province;
     if(!region){map.setView(RWANDA_CENTER,8);return;}
     const level=district?"ADM2":"ADM1";
-    const normalize=(v:string)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/province|district|city of|ville de|province de|city/g,"").replace(/[^a-z]/g,"").replace(/^nord$|^north$/,"northern").replace(/^sud$|^south$/,"southern").replace(/^est$|^east$/,"eastern").replace(/^ouest$|^west$/,"western");
+    const normalize=(v:string)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\b(province|district|city|ville|de|of)\b/g,"").replace(/[^a-z]/g,"").replace(/^nord$|^north$/,"northern").replace(/^sud$|^south$/,"southern").replace(/^est$|^east$/,"eastern").replace(/^ouest$|^west$/,"western");
     fetch(import.meta.env.BASE_URL+"boundaries/rwanda-"+level+".geojson",{signal:controller.signal}).then(r=>{if(!r.ok)throw Error("Boundary unavailable");return r.json();}).then(data=>{
       if(controller.signal.aborted)return;
       const matches=data.features.filter((f:any)=>normalize(f.properties?.shapeName)===normalize(region));
