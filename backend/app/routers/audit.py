@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -17,8 +17,10 @@ def list_logs(
     target_id: Optional[str] = Query(None),
     action: Optional[str] = Query(None),
     outcome: Optional[str] = Query(None),
-    limit: int = Query(500, le=2000),
+    limit: int = Query(500, ge=1, le=2000),
 ):
+    if db.execute(text("SELECT DATABASE()")).scalar()!="central_monitoring":
+        raise HTTPException(503,"Monitoring database unavailable")
     where = "WHERE 1=1"
     p: dict = {"limit": limit}
     if target_type:
@@ -45,7 +47,7 @@ def list_logs(
         ).mappings().all()
         return [dict(r) for r in rows]
     except Exception:
-        return []
+        raise HTTPException(503,"Audit log query failed; verify central monitoring schema")
 
 
 @router.post("/log")
