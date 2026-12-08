@@ -3,6 +3,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from pydantic import BaseModel, Field, SecretStr
 from app.core.database import get_db
+from app.routers.download_access import Verify, consume, stage, recipient_active
+from app.services.email_service import send_email
 
 router = APIRouter(prefix="/backups", tags=["backups"])
 
@@ -87,7 +89,7 @@ class ExportCredentials(BaseModel):
     password: SecretStr
 
 @router.post("/export")
-def export_database(request: Request, center_id: str, credentials: ExportCredentials, db: Session = Depends(get_db)):
+def export_database(request: Request, center_id: str, credentials: Verify, db: Session = Depends(get_db)):
     """Generate a private, unique, compressed dump for one registered clinic.
     A separate dedicated MySQL client option file is required. Never use root.
     """
@@ -109,10 +111,6 @@ def export_database(request: Request, center_id: str, credentials: ExportCredent
         raise HTTPException(403, "HTTPS is required for database exports")
     if db.execute(text("SELECT DATABASE()")).scalar() != "central_monitoring":
         raise HTTPException(503, "Monitoring database unavailable")
-    from app.routers.auth import pwd_context
-    actor = db.execute(text("SELECT username,password_hash FROM users WHERE id=:id AND role='admin'"),{"id":request.state.actor_id}).mappings().first()
-    if not actor or actor["username"] != credentials.username or not pwd_context.verify(credentials.password.get_secret_value(),actor["password_hash"]):
-        raise HTTPException(403,"Administrator verification failed")
     center = db.execute(text("SELECT id,name,database_name FROM health_centers WHERE id=:id"),{"id":center_id}).mappings().first()
     if not center:
         raise HTTPException(404,"Health center not found")
@@ -148,7 +146,9 @@ def export_database(request: Request, center_id: str, credentials: ExportCredent
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             raise HTTPException(409,"Another database export is being prepared")
-        audit("pending","Export requested")
+        recipient = consume(request, credentials, "download", center_id+":export")
+        stage(credentials.challenge_id,"Extracting and compressing database",25)
+        audit("pending","Export requested by verified recipient "+recipient["recipient_id"])
         work = Path(tempfile.mkdtemp(prefix="export-",dir=root))
         dest = work / (name+".sql.zst")
         # Retry only verified transient missing-table errors. Never omit tables.
@@ -183,15 +183,30 @@ def export_database(request: Request, center_id: str, credentials: ExportCredent
             reason = "MySQL 1146: a table disappeared during export; retry later. No incomplete archive was retained." if missing_table else "Database extraction or compression failed; check backend logs for stage and exit codes."
             audit("failure",reason)
             raise HTTPException(409 if missing_table else 500,reason)
+        stage(credentials.challenge_id,"Validating compressed archive",65)
         subprocess.run(["zstd","-q","-t",str(dest)],check=True,timeout=120)
         if dest.stat().st_size == 0:
             raise RuntimeError("Empty archive")
-        audit("success","Compressed dump verified; download response prepared")
-        # Ready archive is bound to requesting administrator, not a public URL.
-        import json
+        stage(credentials.challenge_id,"Calculating SHA-256 checksum",80)
+        import hashlib, json
+        from datetime import datetime, timezone
+        sha = hashlib.sha256()
+        with dest.open("rb") as archive:
+            for chunk in iter(lambda: archive.read(1024*1024), b""):
+                sha.update(chunk)
+        # Metadata is descriptive, not a claim of snapshot equality or restore success.
+        manifest = {"database":name,"size_bytes":dest.stat().st_size,
+                    "sha256":sha.hexdigest(),"created_at":datetime.now(timezone.utc).isoformat(),
+                    "archive_verified":True,"restore_verified":False,
+                    "source":"cloud replica","freshness_verified":False}
+        audit("success","Compressed dump verified; SHA-256 "+manifest["sha256"])
         os.chmod(dest,0o600)
-        (work/"ready.json").write_text(json.dumps({"actor":request.state.actor_id,"filename":dest.name}))
-        return {"export_id":work.name,"filename":dest.name,"size_bytes":dest.stat().st_size}
+        (work/"ready.json").write_text(json.dumps({"actor":request.state.actor_id,"filename":dest.name,"recipient_id":recipient["recipient_id"],"manifest":manifest}))
+        stage(credentials.challenge_id,"Sending completion notification",95)
+        notification = send_email(db,recipient["email"],"Medisoft database export completed",
+            "<p>Your requested database export is ready in the secure Medisoft dashboard.</p><p>Archive integrity verified. Restoration has not been tested. No patient data or download link is included in this email.</p>")
+        stage(credentials.challenge_id,"Archive ready",100)
+        return {"export_id":work.name,"filename":dest.name,"size_bytes":dest.stat().st_size,"manifest":manifest,"email_status":notification.get("status")}
     except HTTPException:
         cleanup()
         raise
@@ -224,6 +239,8 @@ def download_export(export_id: str, request: Request):
         if work.is_symlink():
             raise ValueError()
         meta = json.loads((work/"ready.json").read_text())
+        if not meta.get("recipient_id") or not recipient_active(meta["recipient_id"]):
+            raise ValueError()
         if meta["actor"] != request.state.actor_id or not re.fullmatch(r"[A-Za-z0-9_]+\.sql\.zst",meta["filename"]):
             raise ValueError()
         dest = work/meta["filename"]
@@ -240,8 +257,8 @@ def download_export(export_id: str, request: Request):
         raise HTTPException(409,"Export is already being downloaded")
     return FileResponse(dest,filename=dest.name,media_type="application/octet-stream",headers={"Cache-Control":"no-store","Accept-Ranges":"none"},background=BackgroundTask(shutil.rmtree,work,ignore_errors=True))
 
-@router.get("/download/{center_id}/{kind}")
-def download_backup(center_id: str, kind: str, request: Request, db: Session = Depends(get_db)):
+@router.post("/download/{center_id}/{kind}")
+def download_backup(center_id: str, kind: str, request: Request, credentials: Verify, db: Session = Depends(get_db)):
     import re
     from pathlib import Path
     from fastapi import HTTPException
@@ -263,6 +280,7 @@ def download_backup(center_id: str, kind: str, request: Request, db: Session = D
         with p.open("rb"): pass
     except (OSError,ValueError):
         raise HTTPException(404,"Backup unavailable or unreadable")
-    db.execute(text("INSERT INTO audit_logs(action,target_type,target_id,target_name,actor,outcome,details,created_at) VALUES ('backup_download','health_center',:id,:name,:actor,'success',:details,UTC_TIMESTAMP())"),{"id":center_id,"name":name,"actor":request.state.actor_id,"details":kind+" backup download requested"})
+    recipient = consume(request, credentials, "download", center_id+":"+kind)
+    db.execute(text("INSERT INTO audit_logs(action,target_type,target_id,target_name,actor,outcome,details,created_at) VALUES ('backup_download','health_center',:id,:name,:actor,'success',:details,UTC_TIMESTAMP())"),{"id":center_id,"name":name,"actor":request.state.actor_id,"details":kind+" backup download requested by recipient "+recipient["recipient_id"]})
     db.commit()
     return FileResponse(p,filename=p.name,media_type="application/octet-stream",headers={"Cache-Control":"no-store"})
