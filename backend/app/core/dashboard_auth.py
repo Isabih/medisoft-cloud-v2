@@ -38,6 +38,12 @@ def install_guard(app):
             return await call_next(request)
         if request.method == "POST" and path == prefix + "/backups/export":
             return await call_next(request)
+        if (request.method, path) in {(m, prefix + p) for m,p in (("GET","/backups/access/recipients"),("POST","/backups/access/register"),("POST","/backups/access/register/verify"),("POST","/backups/access/otp"))}:
+            return await call_next(request)
+        if request.method == "PATCH" and re.fullmatch(re.escape(prefix)+r"/backups/access/recipients/[a-f0-9]{32}",path):
+            return await call_next(request)
+        if request.method == "POST" and re.fullmatch(re.escape(prefix)+r"/backups/(?:access/recipients/[a-f0-9]{32}/revoke|download/[0-9a-fA-F-]{36}/(?:hourly|nightly))",path):
+            return await call_next(request)
         registration_routes = {
             ("GET", prefix + "/reports/operational"),
             ("GET", prefix + "/reports/daily"),
