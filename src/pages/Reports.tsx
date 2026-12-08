@@ -1,4 +1,5 @@
 import { useState } from "react";
+import GuardianLive from "@/components/GuardianLive";
 import { useQuery } from "@tanstack/react-query";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { PageHeader } from "@/components/DashboardWidgets";
@@ -180,6 +181,7 @@ const ReportsPage = () => {
         </div>
       </PageHeader>
 
+      <div className="mb-6"><GuardianLive /></div>
       {reportView === "operational" && opError && <div className="rounded-xl border border-destructive/40 p-4 text-sm"><p className="font-semibold text-destructive">Operational report request failed</p><p>{String((opFailure as any)?.response?.data?.detail ?? (opFailure as Error)?.message ?? "Check backend logs")}</p><Button variant="outline" size="sm" onClick={()=>retryOp()}>Retry report</Button></div>}
       {reportView === "incidents" ? (
         <div className="space-y-4">
