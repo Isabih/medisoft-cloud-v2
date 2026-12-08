@@ -62,7 +62,7 @@ export function RiskBadge({ score }: { score: number }) {
 
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between mb-6">
+    <div className="glass-panel rounded-2xl border p-4 lg:p-5 flex flex-wrap items-center justify-between gap-3 mb-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground">{title}</h1>
         {subtitle && <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>}
