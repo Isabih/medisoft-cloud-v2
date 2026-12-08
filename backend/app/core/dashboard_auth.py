@@ -45,6 +45,7 @@ def install_guard(app):
         if request.method == "POST" and re.fullmatch(re.escape(prefix)+r"/backups/(?:access/recipients/[a-f0-9]{32}/revoke|download/[0-9a-fA-F-]{36}/(?:hourly|nightly))",path):
             return await call_next(request)
         registration_routes = {
+            ("GET", prefix + "/reports/current-health"),
             ("GET", prefix + "/reports/operational"),
             ("GET", prefix + "/reports/daily"),
             ("GET", prefix + "/reports/incident-history"),
