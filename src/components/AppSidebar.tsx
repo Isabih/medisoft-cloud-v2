@@ -18,6 +18,8 @@ import {
   HeartPulse,
   Command,
   Users,
+  ShieldCheck,
+  KeyRound,
 } from "lucide-react";
 import { useServerStatus } from "@/hooks/use-server-status";
 import { useAuth } from "@/hooks/use-auth";
@@ -68,7 +70,7 @@ export function AppSidebar() {
 
       {/* Nav */}
       <nav className="flex-1 p-3 space-y-1">
-        {navItems.map((item, i) => {
+        {(user?.role==="superadmin"?[{title:"Security Administration",url:"/superadmin",icon:ShieldCheck},...navItems.filter(item=>["/users","/settings","/audit-logs"].includes(item.url))]:[...navItems.filter(item=>!["/users","/settings"].includes(item.url)),{title:"Change password",url:"/change-password",icon:KeyRound}]).map((item, i) => {
           const isActive = location.pathname.startsWith(item.url);
           return (
             <NavLink
