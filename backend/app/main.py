@@ -102,6 +102,8 @@ app.include_router(health_centers.router, prefix=settings.api_v1_prefix)
 app.include_router(monitored_databases.router, prefix=settings.api_v1_prefix)
 app.include_router(backups.router, prefix=settings.api_v1_prefix)
 app.include_router(download_access.router, prefix=settings.api_v1_prefix)
+from app.routers.guardian_live import router as guardian_live_router
+app.include_router(guardian_live_router, prefix=settings.api_v1_prefix)
 app.include_router(reports_live_v4_override.router, prefix=settings.api_v1_prefix)
 app.include_router(reports.router, prefix=settings.api_v1_prefix)
 app.include_router(settings_router.router, prefix=settings.api_v1_prefix)
