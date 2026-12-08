@@ -60,6 +60,7 @@ def store():
         );
         CREATE INDEX IF NOT EXISTS challenge_quota ON challenges(email,purpose,day);
         """)
+        conn.execute("CREATE TABLE IF NOT EXISTS incident_preferences (recipient_id TEXT PRIMARY KEY REFERENCES recipients(id), enabled INTEGER NOT NULL DEFAULT 0, changed_by TEXT, changed_at REAL)")
         yield conn
         conn.commit()
     except BaseException:
@@ -171,7 +172,7 @@ def stage(challenge, label, percent):
 def recipients(request: Request):
     require_https(request)
     with store() as conn:
-        return [dict(r) for r in conn.execute("SELECT id,name,phone,email,enabled,verified_at FROM recipients ORDER BY name")]
+        return [dict(r) for r in conn.execute("SELECT r.id,r.name,r.phone,r.email,r.enabled,r.verified_at,COALESCE(p.enabled,0) AS incident_email FROM recipients r LEFT JOIN incident_preferences p ON p.recipient_id=r.id ORDER BY r.name")]
 
 
 @router.post("/register")
@@ -246,3 +247,19 @@ def progress(challenge_id:str,request:Request):
 def recipient_active(recipient_id):
     with store() as conn:
         return bool(conn.execute("SELECT 1 FROM recipients WHERE id=? AND enabled=1",(recipient_id,)).fetchone())
+
+class IncidentPreference(BaseModel):
+    enabled: bool
+
+@router.patch("/recipients/{recipient_id}/incident-email")
+def incident_email(recipient_id:str,req:IncidentPreference,request:Request):
+    require_https(request)
+    with store() as conn:
+        if not conn.execute("SELECT 1 FROM recipients WHERE id=?",(recipient_id,)).fetchone():
+            raise HTTPException(404,"Recipient not found")
+        conn.execute("INSERT INTO incident_preferences(recipient_id,enabled,changed_by,changed_at) VALUES(?,?,?,?) ON CONFLICT(recipient_id) DO UPDATE SET enabled=excluded.enabled,changed_by=excluded.changed_by,changed_at=excluded.changed_at",(recipient_id,int(req.enabled),request.state.actor_id,time.time()))
+    return {"incident_email":req.enabled}
+
+def incident_recipients():
+    with store() as conn:
+        return [dict(r) for r in conn.execute("SELECT r.id,r.name,r.email FROM recipients r JOIN incident_preferences p ON p.recipient_id=r.id WHERE p.enabled=1 AND r.verified_at>0 ORDER BY r.id")]
