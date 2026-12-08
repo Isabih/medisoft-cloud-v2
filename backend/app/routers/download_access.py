@@ -37,11 +37,9 @@ def store():
     path = root / ".download-access.sqlite3"
     if path.is_symlink():
         raise HTTPException(503, "Private recipient registry unavailable")
-    if not path.exists():
-        import os
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600) if not path.exists() else None
-        if fd is not None:
-            os.close(fd)
+    import os
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    os.close(fd)
     if path.stat().st_mode & 0o077:
         raise HTTPException(503, "Recipient registry permissions are unsafe")
     conn = sqlite3.connect(path, timeout=10)
@@ -120,14 +118,16 @@ def issue(request, db, email, purpose, target, payload):
         actor_count = conn.execute("SELECT COUNT(*) FROM challenges WHERE actor=? AND purpose=? AND day=?",(actor,purpose,day)).fetchone()[0]
         if actor_count >= 60:
             raise HTTPException(429,"Administrator daily email limit reached.")
-        conn.execute("UPDATE challenges SET state='superseded' WHERE email=? AND purpose=? AND state='sent'",(email,purpose))
+        conn.execute("UPDATE challenges SET state='superseded' WHERE email=? AND purpose=? AND state IN ('sent','sending')",(email,purpose))
         conn.execute("INSERT INTO challenges(id,actor,email,purpose,target,payload,digest,day,expires,state) VALUES(?,?,?,?,?,?,?,?,?,'sending')",
                      (challenge,actor,email,purpose,target,json.dumps(payload),digest(challenge,code),day,expires))
     subject = "Medisoft email verification" if purpose=="register" else "Medisoft confidential database download authorization"
     result = send_email(db,email,subject,
         "<p>Your one-time verification code is:</p><h1>"+code+"</h1><p>Expires in two minutes. Do not share it. If you did not request this action, ignore this message.</p>")
     with store() as conn:
-        conn.execute("UPDATE challenges SET state=? WHERE id=? AND state='sending'",("sent" if result.get("status")=="sent" else "email_failed",challenge))
+        changed = conn.execute("UPDATE challenges SET state=? WHERE id=? AND state='sending'",("sent" if result.get("status")=="sent" else "email_failed",challenge)).rowcount
+    if not changed:
+        raise HTTPException(409,"OTP superseded by a newer request.")
     if result.get("status")!="sent":
         raise HTTPException(503,"Email provider did not accept the OTP. Request counted toward daily limit.")
     return {"challenge_id":challenge,"expires_at":expires,"remaining":2-count}
