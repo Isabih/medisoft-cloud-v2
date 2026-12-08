@@ -54,7 +54,7 @@ export function AppSidebar() {
   };
 
   return (
-    <aside className="w-60 min-h-screen gradient-sidebar flex flex-col border-r border-sidebar-border">
+    <aside className="medisoft-sidebar w-60 min-h-screen flex flex-col border-r border-sidebar-border">
       {/* Logo */}
       <div className="p-5 border-b border-sidebar-border">
         <div className="flex items-center gap-3">
