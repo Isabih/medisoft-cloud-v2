@@ -22,6 +22,7 @@ import AuditLogsPage from "./pages/AuditLogs";
 import SystemHealthPage from "./pages/SystemHealth";
 import OperationsCenter from "./pages/OperationsCenter";
 import NotFound from "./pages/NotFound";
+import DownloadUsers from "./pages/DownloadUsers";
 
 const queryClient = createAppQueryClient();
 // Vite serves local development at /; deployed Medisoft remains under /v3.
@@ -51,6 +52,7 @@ const App = () => (
             <Route path="/audit-logs" element={<ProtectedRoute><AuditLogsPage /></ProtectedRoute>} />
             <Route path="/system-health" element={<ProtectedRoute><SystemHealthPage /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
+            <Route path="/users" element={<ProtectedRoute><DownloadUsers /></ProtectedRoute>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
