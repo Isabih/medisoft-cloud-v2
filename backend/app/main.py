@@ -94,6 +94,8 @@ from app.routers.legacy_receiver import router as legacy_router
 app.include_router(legacy_router)
 
 app.include_router(auth.router, prefix=settings.api_v1_prefix)
+from app.routers.superadmin import router as superadmin_router
+app.include_router(superadmin_router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_compat_v4.router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_live_final_v4.router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard.router, prefix=settings.api_v1_prefix)
