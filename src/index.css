@@ -272,7 +272,8 @@ body {
     -webkit-backdrop-filter:blur(16px) saturate(125%);
   }
   /* One blur per major shared surface, never per table row. */
-  .glass-panel { backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  /* Avoid containing blocks on ordinary cards with nested fixed overlays. */
+  .glass-sheet { backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); }
 }
 @media(prefers-reduced-motion:reduce) {
   .medisoft-page,.medisoft-sidebar *, .glass-dialog { animation-duration:.01ms !important; transition-duration:.01ms !important; }
@@ -281,3 +282,5 @@ body {
   body,.medisoft-shell,.medisoft-page .bg-card,.glass-panel { background:white !important; box-shadow:none !important; backdrop-filter:none !important; }
   .medisoft-sidebar { display:none !important; }
 }
+
+.glass-sheet { background:var(--glass-dialog); border-color:var(--glass-line); box-shadow:var(--glass-shadow); }
