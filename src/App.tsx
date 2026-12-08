@@ -23,6 +23,8 @@ import SystemHealthPage from "./pages/SystemHealth";
 import OperationsCenter from "./pages/OperationsCenter";
 import NotFound from "./pages/NotFound";
 import DownloadUsers from "./pages/DownloadUsers";
+import Superadmin from "./pages/Superadmin";
+import ChangePassword from "./pages/ChangePassword";
 
 const queryClient = createAppQueryClient();
 // Vite serves local development at /; deployed Medisoft remains under /v3.
@@ -38,6 +40,8 @@ const App = () => (
           <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/superadmin" element={<ProtectedRoute><Superadmin /></ProtectedRoute>} />
+            <Route path="/change-password" element={<ProtectedRoute><ChangePassword /></ProtectedRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/operations" element={<ProtectedRoute><OperationsCenter /></ProtectedRoute>} />
             <Route path="/health-centers" element={<ProtectedRoute><HealthCentersPage /></ProtectedRoute>} />
