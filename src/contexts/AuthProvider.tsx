@@ -6,7 +6,7 @@ import { loginUser } from "@/lib/api";
 export interface AuthUser {
   id: string;
   username: string;
-  role: "admin" | "user";
+  role: "admin" | "user" | "superadmin" | "admin_pending";
 }
 
 export interface AuthContextType {
