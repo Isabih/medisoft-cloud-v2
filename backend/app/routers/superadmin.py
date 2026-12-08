@@ -29,6 +29,12 @@ def strong(password,username):
         raise HTTPException(422,"Use 14 or more characters, upper/lowercase, number and symbol; exclude username; maximum 72 UTF-8 bytes")
     return pwd_context.hash(password)
 
+def temporary_admin_password(password):
+    # Creation only: the account remains admin_pending until a strong password is set.
+    if len(password)<8 or len(password.encode("utf-8"))>72 or not re.search(r"[A-Z]",password) or not re.search(r"[0-9]",password):
+        raise HTTPException(422,"Temporary password requires at least 8 characters, one uppercase letter and one number; maximum 72 UTF-8 bytes")
+    return pwd_context.hash(password)
+
 def identity(username,email):
     username=username.strip()
     email=email.strip().lower()
@@ -48,7 +54,7 @@ class Approval(BaseModel):
 class Create(Approval):
     username:str=Field(min_length=3,max_length=100)
     email:str=Field(max_length=254)
-    password:str=Field(min_length=14,max_length=72)
+    password:str=Field(min_length=8,max_length=72)
 
 class Edit(Approval):
     username:str=Field(min_length=3,max_length=100)
@@ -79,7 +85,7 @@ def create(req:Create,request:Request,db=Depends(get_db)):
     username,email=identity(req.username,req.email)
     uid=str(uuid.uuid4())
     try:
-        db.execute(text("INSERT INTO users(id,username,email,password_hash,role) VALUES(:id,:u,:e,:p,'admin_pending')"),{"id":uid,"u":username,"e":email,"p":strong(req.password,username)})
+        db.execute(text("INSERT INTO users(id,username,email,password_hash,role) VALUES(:id,:u,:e,:p,'admin_pending')"),{"id":uid,"u":username,"e":email,"p":temporary_admin_password(req.password)})
         audit(db,request,"security.admin.create",uid,req.reason)
         db.commit()
     except IntegrityError:
