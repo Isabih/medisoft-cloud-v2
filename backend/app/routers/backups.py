@@ -4,6 +4,7 @@ from sqlalchemy import text
 from app.core.database import get_db
 from app.routers.download_access import Verify, consume, stage, recipient_active
 from app.services.email_service import send_email
+from app.services.export_freshness import observe_orders
 
 router = APIRouter(prefix="/backups", tags=["backups"])
 
@@ -83,6 +84,19 @@ def backup_inventory(db: Session = Depends(get_db)):
             "nightly_schedule":settings.nightly_backup_time,"timezone":settings.report_timezone}
 
 
+@router.get("/export-freshness/{center_id}")
+def export_freshness(center_id:str, request:Request, db:Session=Depends(get_db)):
+    from fastapi import HTTPException
+    if request.headers.get("x-forwarded-proto") != "https":
+        raise HTTPException(403,"Private HTTPS required")
+    if db.execute(text("SELECT DATABASE()")).scalar()!="central_monitoring":
+        raise HTTPException(503,"Monitoring database unavailable")
+    name=db.execute(text("SELECT database_name FROM health_centers WHERE id=:id"),{"id":center_id}).scalar()
+    if not name:
+        raise HTTPException(404,"Facility not registered")
+    return observe_orders(name)
+
+
 @router.post("/export")
 def export_database(request: Request, center_id: str, credentials: Verify, db: Session = Depends(get_db)):
     """Generate a private, unique, compressed dump for one registered clinic.
@@ -150,6 +164,7 @@ def export_database(request: Request, center_id: str, credentials: Verify, db: S
             raise HTTPException(409,"Another database export is being prepared")
         recipient = consume(request, credentials, "download", center_id+":export")
         stage(credentials.challenge_id,"Checking source metadata",15)
+        orders_observation = observe_orders(name)
         metadata = {}
         # Observe source metadata using the dedicated account. Counts are not snapshot counts.
         try:
@@ -209,7 +224,7 @@ def export_database(request: Request, center_id: str, credentials: Verify, db: S
         manifest = {"database":name,"size_bytes":dest.stat().st_size,
                     "sha256":sha.hexdigest(),"created_at":datetime.now(timezone.utc).isoformat(),
                     "archive_verified":True,"restore_verified":False,
-                    "source":"cloud replica","freshness_verified":False,**metadata}
+                    "source":"cloud replica","freshness_verified":False,"pre_export_orders_observation":orders_observation,**metadata}
         audit("success","Compressed dump verified; SHA-256 "+manifest["sha256"])
         os.chmod(dest,0o600)
         (work/"ready.json").write_text(json.dumps({"actor":request.state.actor_id,"filename":dest.name,"recipient_id":recipient["recipient_id"],"manifest":manifest}))
@@ -271,7 +286,17 @@ def download_export(export_id: str, request: Request):
         (work/"ready.json").rename(work/"claimed.json")
     except OSError:
         raise HTTPException(409,"Export is already being downloaded")
-    return FileResponse(dest,filename=dest.name,media_type="application/octet-stream",headers={"Cache-Control":"no-store","Accept-Ranges":"none"},background=BackgroundTask(shutil.rmtree,work,ignore_errors=True))
+    # Delete only this temporary export after the response finishes, never the
+    # original database or a retained hourly/nightly backup. Log cleanup failures.
+    def remove_export():
+        import logging
+        logger = logging.getLogger(__name__)
+        try:
+            shutil.rmtree(work)
+            logger.info("Temporary export removed after transfer: %s",export_id)
+        except OSError:
+            logger.exception("Temporary export cleanup failed: %s",export_id)
+    return FileResponse(dest,filename=dest.name,media_type="application/octet-stream",headers={"Cache-Control":"no-store","Accept-Ranges":"none"},background=BackgroundTask(remove_export))
 
 @router.post("/download/{center_id}/{kind}")
 def download_backup(center_id: str, kind: str, request: Request, credentials: Verify, db: Session = Depends(get_db)):
