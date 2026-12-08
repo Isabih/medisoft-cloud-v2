@@ -151,18 +151,38 @@ def export_database(request: Request, center_id: str, credentials: ExportCredent
         audit("pending","Export requested")
         work = Path(tempfile.mkdtemp(prefix="export-",dir=root))
         dest = work / (name+".sql.zst")
-        # Fixed argument vector; no shell, no credentials in argv.
-        with open(work/"dump.stderr","wb") as err:
-            dump = subprocess.Popen(["mysqldump","--defaults-extra-file="+str(config),"--single-transaction","--quick","--routines","--triggers","--events","--hex-blob","--no-tablespaces","--set-gtid-purged=OFF",name],stdout=subprocess.PIPE,stderr=err)
-            try:
-                zipped = subprocess.run(["zstd","-q","-T1","-6","-o",str(dest)],stdin=dump.stdout,stderr=err,timeout=600)
-                dump.stdout.close()
-                if dump.wait(timeout=15) or zipped.returncode:
-                    raise RuntimeError("Dump or compression failed")
-            finally:
-                if dump.poll() is None:
-                    dump.kill()
-                    dump.wait()
+        # Retry only verified transient missing-table errors. Never omit tables.
+        import time
+        import logging
+        logger = logging.getLogger(__name__)
+        deadline = time.monotonic() + 600
+        for attempt in range(1, 3):
+            dest.unlink(missing_ok=True)
+            with open(work/"dump.stderr","wb") as err:
+                dump = subprocess.Popen(["mysqldump","--defaults-extra-file="+str(config),"--single-transaction","--quick","--routines","--triggers","--events","--hex-blob","--no-tablespaces","--set-gtid-purged=OFF",name],stdout=subprocess.PIPE,stderr=err)
+                try:
+                    zipped = subprocess.run(["zstd","-q","-T1","-6","-o",str(dest)],stdin=dump.stdout,stderr=err,timeout=max(1,deadline-time.monotonic()))
+                    dump.stdout.close()
+                    dump_rc = dump.wait(timeout=15)
+                finally:
+                    if dump.stdout and not dump.stdout.closed:
+                        dump.stdout.close()
+                    if dump.poll() is None:
+                        dump.kill()
+                        dump.wait()
+            if dump_rc == 0 and zipped.returncode == 0:
+                break
+            # Do not log raw stderr: it may contain confidential SQL.
+            with open(work/"dump.stderr","rb") as err:
+                diagnostic = err.read(65536).decode("utf-8",errors="replace")
+            missing_table = bool(re.search(r"(?i)(?:doesn't exist|does not exist|error[: ]+1146).*?\(1146\)|\b1146\b",diagnostic))
+            logger.warning("Export failed schema=%s attempt=%d dump_rc=%s compression_rc=%s missing_table=%s",name,attempt,dump_rc,zipped.returncode,missing_table)
+            if missing_table and attempt == 1 and time.monotonic() < deadline-10:
+                time.sleep(2)
+                continue
+            reason = "MySQL 1146: a table disappeared during export; retry later. No incomplete archive was retained." if missing_table else "Database extraction or compression failed; check backend logs for stage and exit codes."
+            audit("failure",reason)
+            raise HTTPException(409 if missing_table else 500,reason)
         subprocess.run(["zstd","-q","-t",str(dest)],check=True,timeout=120)
         if dest.stat().st_size == 0:
             raise RuntimeError("Empty archive")
@@ -175,7 +195,9 @@ def export_database(request: Request, center_id: str, credentials: ExportCredent
     except HTTPException:
         cleanup()
         raise
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).error("Export generation failed schema=%s error_type=%s",name,type(exc).__name__)
         cleanup()
         db.rollback()
         audit("failure","Export generation failed")
