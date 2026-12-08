@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SecureExportDialog from "@/components/SecureExportDialog";
 import api from "@/lib/api";
 import { useQuery } from "@tanstack/react-query";
 import { DashboardLayout } from "@/components/DashboardLayout";
@@ -67,37 +68,11 @@ export default function OperationsCenter() {
   const [diagnosticChannel,setDiagnosticChannel] = useState<string|null>(null);
   const aiDiagnosis = useQuery({queryKey:["channel-ai",diagnosticChannel],queryFn:async()=>(await api.get("/operations/channel-ai",{params:{channel:diagnosticChannel},timeout:150000})).data,enabled:false,retry:false,staleTime:0,gcTime:0});
   const diagnosis = useQuery({queryKey:["channel-diagnosis",diagnosticChannel],queryFn:async()=>(await api.get("/operations/channel-diagnosis",{params:{channel:diagnosticChannel}})).data,enabled:!!diagnosticChannel,retry:false,staleTime:0});
-  const [exporting,setExporting] = useState<string|null>(null);
+  const [selectedExport,setSelectedExport] = useState<{center:any;kind:"export"|"hourly"|"nightly";filename?:string}|null>(null);
   const [exportError,setExportError] = useState("");
-  const [selectedExport,setSelectedExport] = useState<any>(null);
-  const [username,setUsername] = useState("");
-  const [password,setPassword] = useState("");
-  const [ready,setReady] = useState<Record<string,string>>({});
-  async function prepareExport() {
-    const c=selectedExport;
-    setSelectedExport(null);setExporting(c.id);setExportError("");
-    const credentials={username,password};
-    setPassword("");
-    try {
-      const r=await api.post("/backups/export",credentials,{params:{center_id:c.id},timeout:750000});
-      setReady(old=>({...old,[c.id]:r.data.export_id}));
-    } catch(e:any) {setExportError(typeof e?.response?.data?.detail==="string"?e.response.data.detail:"Export request failed. Check server logs.");}
-    finally {setExporting(null);}
-  }
-  async function saveFile(path:string,name:string) {
-    if (window.location.protocol !== "https:") throw new Error("HTTPS required");
-    const r=await api.get(path,{responseType:"blob",timeout:750000});
-    const url=URL.createObjectURL(r.data);
-    const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
-  }
-  async function downloadExport(c:any) {
-    if (window.location.protocol !== "https:") {setExportError("HTTPS is required before exporting confidential data.");return;}
-    if (!ready[c.id]) {setSelectedExport(c);return;}
-    setExporting(c.id);
-    try {await saveFile("/backups/export/"+ready[c.id],c.database_name+".sql.zst");setReady(old=>{const next={...old};delete next[c.id];return next;});}
-    catch {setExportError("Download failed or export expired.");setReady(old=>{const next={...old};delete next[c.id];return next;});}
-    finally {setExporting(null);}
+  function downloadExport(c:any) {
+    if(window.location.protocol!=="https:"){setExportError("Private HTTPS required.");return;}
+    setExportError("");setSelectedExport({center:c,kind:"export"});
   }
   const [kind,setKind] = useState<"hourly"|"nightly">("hourly");
   const scan = useQuery({
@@ -145,7 +120,8 @@ export default function OperationsCenter() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        {selectedExport && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 backdrop-blur-sm p-4"><form className="w-full max-w-md rounded-2xl border border-white/30 bg-background/90 backdrop-blur-xl shadow-2xl p-6 space-y-4" onSubmit={e=>{e.preventDefault();prepareExport();}}><h2 className="text-lg font-semibold">Authorize database export</h2><p className="text-sm text-muted-foreground">{selectedExport.database_name} · confidential health data. Confirm your dashboard administrator credentials.</p><label className="block text-sm">Username<input required autoComplete="username" className="block w-full rounded-lg border bg-background/70 p-2" value={username} onChange={e=>setUsername(e.target.value)}/></label><label className="block text-sm">Password<input required type="password" autoComplete="current-password" className="block w-full rounded-lg border bg-background/70 p-2" value={password} onChange={e=>setPassword(e.target.value)}/></label><div className="flex gap-2"><button className="rounded-lg bg-primary text-primary-foreground px-4 py-2" type="submit">Authorize & export</button><button type="button" className="rounded-lg border px-4 py-2" onClick={()=>{setSelectedExport(null);setPassword("");}}>Cancel</button></div></form></div>}
+        {selectedExport && <SecureExportDialog center={selectedExport.center} kind={selectedExport.kind} filename={selectedExport.filename} onClose={()=>setSelectedExport(null)}/>}
+
         <PageHeader
           title="Operations Center"
           subtitle="Single pane of glass — fleet status, replication threads, alerts, and health map."
@@ -210,7 +186,7 @@ export default function OperationsCenter() {
           {!inventory.data?.export_enabled&&<p className="rounded-lg border p-3 text-sm text-warning">Exports are disabled or configuration unavailable. Configure the dedicated export account and ENABLE_DATABASE_EXPORTS=true.</p>}
           {exportError&&<p className="text-destructive">{exportError}</p>}
           {inventory.isError&&<p className="text-destructive">Cannot load registered databases.</p>}
-          <div className="overflow-x-auto rounded-xl border"><table className="w-full text-sm"><thead className="bg-muted"><tr>{["Facility","Database","Export state","Action"].map(h=><th key={h} className="p-3 text-left">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers??[]).map((c:any)=><tr key={c.id} className="border-t"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{exporting===c.id?"Processing…":ready[c.id]?"Ready to download":"Not prepared"}</td><td className="p-3"><button className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50" disabled={!inventory.data?.export_enabled||exporting!==null||window.location.protocol!=="https:"} onClick={()=>downloadExport(c)}>{exporting===c.id?<span className="inline-flex items-center gap-2"><span className="animate-spin rounded-full border-2 border-current border-r-transparent h-3 w-3"/>{ready[c.id]?"Downloading…":"Exporting…"}</span>:ready[c.id]?"Download export":"Export database"}</button></td></tr>)}</tbody></table></div>
+          <div className="overflow-x-auto rounded-xl border"><table className="w-full text-sm"><thead className="bg-muted"><tr>{["Facility","Database","Export state","Action"].map(h=><th key={h} className="p-3 text-left">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers??[]).map((c:any)=><tr key={c.id} className="border-t"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{"OTP required"}</td><td className="p-3"><button className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50" disabled={!inventory.data?.export_enabled||selectedExport!==null||window.location.protocol!=="https:"} onClick={()=>downloadExport(c)}>Export database</button></td></tr>)}</tbody></table></div>
         </CardContent></Card>}
         {view==="backups" && <Card>
           <CardHeader><CardTitle>Backup management</CardTitle></CardHeader>
@@ -222,7 +198,7 @@ export default function OperationsCenter() {
             </div>
             {exportError && <p className="text-destructive">{exportError}</p>}
             {inventory.isError && <p className="text-destructive">Inventory unavailable.</p>}
-            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr>{["Health center","Database","Status","Latest file","Size","Age","Actions"].map(h=><th key={h} className="p-3 text-left font-semibold whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=>{const b=c[kind];return <tr key={c.id} className="border-t hover:bg-muted/30"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{b?.status==="found_unverified"?(b.age_minutes>(kind==="hourly"?90:1500)?"Stale · unverified":"Found · unverified"):b?.status==="unavailable"?"Access unavailable":b?.status==="missing"?"Missing":"Unknown"}</td><td className="p-3 text-xs">{b?.filename??"—"}</td><td className="p-3 whitespace-nowrap">{b?.size_mb==null?"—":b.size_mb+" MB"}</td><td className="p-3 whitespace-nowrap">{b?.age_minutes==null?"—":b.age_minutes<60?Math.round(b.age_minutes)+" min":(b.age_minutes/60).toFixed(1)+" h"}</td><td className="p-3"><Link className="text-primary underline" to={`/monitoring?center=${c.id}`}>Monitoring</Link><div className="mt-2"><button className="rounded-md border px-3 py-1 text-xs font-semibold disabled:opacity-50" disabled={!inventory.data?.export_enabled || exporting!==null || window.location.protocol!=="https:"} onClick={()=>downloadExport(c)}>{exporting===c.id?<span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-current border-r-transparent animate-spin"/>{ready[c.id]?"Downloading…":"Exporting…"}</span>:ready[c.id]?"Download export":"Export database"}</button>{b?.filename && <button className="ml-2 rounded-md border px-3 py-1 text-xs" disabled={window.location.protocol!=="https:"} onClick={()=>saveFile("/backups/download/"+c.id+"/"+kind,b.filename).catch(()=>setExportError("Backup download failed; verify file permissions."))}>Download backup</button>}</div></td></tr>})}</tbody></table></div>
+            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm"><thead className="bg-muted/70"><tr>{["Health center","Database","Status","Latest file","Size","Age","Actions"].map(h=><th key={h} className="p-3 text-left font-semibold whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{(inventory.data?.centers ?? []).map((c:any)=>{const b=c[kind];return <tr key={c.id} className="border-t hover:bg-muted/30"><td className="p-3 font-semibold">{c.name}</td><td className="p-3 font-mono text-xs">{c.database_name}</td><td className="p-3">{b?.status==="found_unverified"?(b.age_minutes>(kind==="hourly"?90:1500)?"Stale · unverified":"Found · unverified"):b?.status==="unavailable"?"Access unavailable":b?.status==="missing"?"Missing":"Unknown"}</td><td className="p-3 text-xs">{b?.filename??"—"}</td><td className="p-3 whitespace-nowrap">{b?.size_mb==null?"—":b.size_mb+" MB"}</td><td className="p-3 whitespace-nowrap">{b?.age_minutes==null?"—":b.age_minutes<60?Math.round(b.age_minutes)+" min":(b.age_minutes/60).toFixed(1)+" h"}</td><td className="p-3"><Link className="text-primary underline" to={`/monitoring?center=${c.id}`}>Monitoring</Link><div className="mt-2"><button className="rounded-md border px-3 py-1 text-xs font-semibold disabled:opacity-50" disabled={!inventory.data?.export_enabled || selectedExport!==null || window.location.protocol!=="https:"} onClick={()=>downloadExport(c)}>Export database</button>{b?.filename && <button className="ml-2 rounded-md border px-3 py-1 text-xs" disabled={window.location.protocol!=="https:"} onClick={()=>setSelectedExport({center:c,kind,filename:b.filename})}>Download backup</button>}</div></td></tr>})}</tbody></table></div>
             <p className="text-xs text-muted-foreground">File discovery is not restore verification. Database extraction requires a configured export worker.</p>
           </CardContent>
         </Card>}
