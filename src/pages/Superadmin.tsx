@@ -5,6 +5,7 @@ import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {ShieldCheck,Users,KeyRound} from "lucide-react";
 import api from "@/lib/api";
+import SuperadminAccount from "@/components/SuperadminAccount";
 type Admin={id:string;username:string;email:string;role:string;download_access:boolean};
 type Action="create"|"edit"|"reset"|"access"|"download";
 export default function Superadmin(){
@@ -33,6 +34,7 @@ export default function Superadmin(){
  choose("create",null);setNotice(action==="access"&&selected?.role==="admin_disabled"?"Administrator enabled. Reset their password before they can sign in.":"Security change saved.");await load();
  }catch(e:any){setError(typeof e?.response?.data?.detail==="string"?e.response.data.detail:"Security change failed");}finally{setCurrent("");setPassword("");setBusy(false);}}
  return <DashboardLayout><PageHeader title="Super Administrator" subtitle="Medisoft V4.2 · Security and access management"/>
+ <SuperadminAccount />
  <div className="grid md:grid-cols-3 gap-4 mb-6">{[["Administrators",rows.length],["Active",rows.filter(r=>r.role==="admin").length],["Download grants",rows.filter(r=>r.download_access).length]].map(([label,value])=><div key={label} className="glass-panel rounded-2xl border p-5"><ShieldCheck className="text-primary mb-2"/><p className="text-sm text-muted-foreground">{label}</p><p className="text-2xl font-bold">{value}</p></div>)}</div>
  <section className="glass-panel rounded-2xl border p-5 space-y-4"><h2 className="font-semibold flex gap-2"><Users className="text-primary"/>Administrator accounts</h2><Button variant="outline" onClick={()=>choose("create",null)}>New administrator</Button>
  <div className="overflow-auto"><table className="w-full text-sm"><thead><tr>{["Username","Email","Status","Download access","Actions"].map(h=><th key={h} className="text-left p-3">{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t"><td className="p-3">{r.username}</td><td className="p-3">{r.email||"Not set"}</td><td className="p-3">{r.role==="admin_pending"?"Password change required":r.role==="admin_disabled"?"Disabled":"Active"}</td><td className="p-3">{r.download_access?"Granted":"Denied"}</td><td className="p-3 flex flex-wrap gap-2">{(["edit","reset","access","download"] as Action[]).map(a=><Button key={a} variant="outline" size="sm" disabled={busy} onClick={()=>choose(a,r)}>{a==="edit"?"Edit":a==="reset"?"Reset password":a==="access"?r.role==="admin_disabled"?"Enable":"Disable":r.download_access?"Revoke downloads":"Grant downloads"}</Button>)}</td></tr>)}</tbody></table></div></section>
