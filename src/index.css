@@ -169,3 +169,115 @@
     animation: shimmer 1.6s infinite;
   }
 }
+
+
+/* Medisoft glass system: shared surfaces across every application route.
+   Keep semantic warning/status colors and avoid per-cell blur on large tables. */
+:root {
+  --glass-surface: rgba(255,255,255,.66);
+  --glass-dialog: rgba(247,252,253,.91);
+  --glass-line: rgba(255,255,255,.86);
+  --glass-shadow: 0 8px 28px -12px rgba(15,70,85,.23), inset 0 1px 0 rgba(255,255,255,.8);
+  --glass-field: rgba(255,255,255,.60);
+  --glass-muted: rgba(210,230,235,.66);
+}
+.dark {
+  --glass-surface: rgba(22,42,53,.77);
+  --glass-dialog: rgba(20,37,48,.94);
+  --glass-line: rgba(170,220,230,.17);
+  --glass-shadow: 0 8px 28px -12px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06);
+  --glass-field: rgba(13,30,40,.70);
+  --glass-muted: rgba(45,70,82,.65);
+}
+body {
+  min-height:100vh;
+  background-color:#e4eff2;
+  background-image: radial-gradient(ellipse at 12% 5%, #a6d7df 0%, transparent 48%),
+    radial-gradient(ellipse at 90% 25%, #c1d7f5 0%, transparent 45%),
+    radial-gradient(ellipse at 55% 100%, #b8e2d6 0%, transparent 48%);
+  background-attachment:fixed;
+}
+.dark body {
+  background-color:#10212c;
+  background-image:radial-gradient(ellipse at 15% 0%, #174c59 0%, transparent 50%),
+    radial-gradient(ellipse at 90% 30%, #243951 0%, transparent 50%);
+}
+.medisoft-shell { background:transparent; min-height:100dvh; }
+.medisoft-main { min-width:0; }
+.medisoft-page { animation: medisoft-appear .3s ease-out; }
+@keyframes medisoft-appear { from {opacity:0} to {opacity:1} }
+/* No transform on page wrappers: fixed modals must cover the entire viewport. */
+.medisoft-sidebar {
+  background:linear-gradient(155deg,rgba(10,57,70,.94),rgba(8,28,43,.96));
+  border-right:1px solid rgba(255,255,255,.19);
+  box-shadow:8px 0 30px -18px rgba(7,35,49,.6);
+  flex-shrink:0;
+}
+.medisoft-sidebar .gradient-primary {
+  background:linear-gradient(120deg,rgba(13,148,136,.92),rgba(8,145,178,.85));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 5px 18px rgba(0,0,0,.15);
+  border:1px solid rgba(255,255,255,.18);
+}
+.medisoft-page .bg-card, .glass-panel {
+  background:var(--glass-surface);
+  border-color:var(--glass-line);
+  box-shadow:var(--glass-shadow);
+}
+.medisoft-page .bg-card { border-radius:1rem; }
+.medisoft-page :is(div,section,article).border:is(.rounded-xl,.rounded-2xl,.rounded-lg):not([class*="bg-"]) {
+  background-color:var(--glass-surface);
+  border-color:var(--glass-line);
+}
+.medisoft-page :is(input,select,textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not(.bg-transparent) {
+  background-color:var(--glass-field);
+  border-color:hsl(var(--border));
+  color:hsl(var(--foreground));
+  box-shadow:inset 0 1px 2px rgba(20,50,65,.04);
+}
+.medisoft-page :is(input,select,textarea):focus-visible {
+  outline:2px solid hsl(var(--ring)); outline-offset:2px;
+}
+.medisoft-page table { border-collapse:separate; border-spacing:0; }
+.medisoft-page thead { background:var(--glass-muted); }
+.medisoft-page tbody tr { transition:background-color .15s ease; }
+.medisoft-page tbody tr:hover { background-color:rgba(100,170,180,.09); }
+.medisoft-page :is(td,th) { border-color:hsl(var(--border)/.7); }
+.medisoft-page button.bg-primary { box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 3px 9px rgba(12,92,100,.12); }
+.glass-dialog, [role="dialog"].bg-background, [role="alertdialog"].bg-background {
+  background:var(--glass-dialog);
+  border:1px solid var(--glass-line);
+  border-radius:1.4rem;
+  box-shadow:0 24px 80px -18px rgba(5,28,45,.43),inset 0 1px 0 var(--glass-line);
+}
+.glass-overlay { background:rgba(8,25,40,.46); }
+[role="menu"].bg-popover,[role="listbox"].bg-popover,[data-radix-popper-content-wrapper] .bg-popover {
+  background:var(--glass-dialog);
+  border-color:var(--glass-line);
+  box-shadow:var(--glass-shadow);
+}
+.medisoft-login {
+  background:radial-gradient(ellipse at 15% 15%,rgba(67,184,183,.54),transparent 55%),
+    radial-gradient(ellipse at 85% 80%,rgba(65,111,169,.5),transparent 50%),
+    linear-gradient(135deg,#133f51,#102b3e 60%,#1f5962) !important;
+}
+.medisoft-login-card { border:1px solid rgba(255,255,255,.38); background:rgba(255,255,255,.12); }
+.medisoft-login-info { background:linear-gradient(160deg,rgba(12,57,70,.78),rgba(7,35,52,.84)) !important; }
+.medisoft-login-form { background:rgba(248,253,255,.88); }
+.medisoft-login-form .bg-gray-50 { background:rgba(255,255,255,.48); }
+.medisoft-login-form .bg-gray-100 { background:rgba(218,236,241,.58); }
+@supports ((backdrop-filter:blur(10px)) or (-webkit-backdrop-filter:blur(10px))) {
+  .glass-dialog,[role="dialog"].bg-background,[role="alertdialog"].bg-background,
+  .medisoft-login-card,.glass-overlay {
+    backdrop-filter:blur(16px) saturate(125%);
+    -webkit-backdrop-filter:blur(16px) saturate(125%);
+  }
+  /* One blur per major shared surface, never per table row. */
+  .glass-panel { backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .medisoft-page,.medisoft-sidebar *, .glass-dialog { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+}
+@media print {
+  body,.medisoft-shell,.medisoft-page .bg-card,.glass-panel { background:white !important; box-shadow:none !important; backdrop-filter:none !important; }
+  .medisoft-sidebar { display:none !important; }
+}
