@@ -83,8 +83,16 @@ def inspect():
                 worker_available=False
             centers={}
             try:
-                for r in db.execute(text("SELECT name,replication_channel,source_host FROM health_centers")).mappings():
-                    centers[(r["replication_channel"],r["source_host"])]=r["name"]
+                for r in db.execute(text("SELECT id,name,replication_channel,source_host,phone_number_1,phone_contact_1,foss_id FROM health_centers")).mappings():
+                    centers[(r["replication_channel"],r["source_host"])]=dict(r)
+            except Exception:
+                db.rollback()
+            telemetry={}
+            try:
+                for c in centers.values():
+                    t=db.execute(text("SELECT internet_status,mysql_status,vpn_status,created_at,sent_at FROM source_agent_reports WHERE foss_id=:f AND channel_name=:ch AND source_peer_ip=:ip AND telemetry_revision=2 ORDER BY id DESC LIMIT 1"),{"f":c["foss_id"],"ch":c["replication_channel"],"ip":c["source_host"]}).mappings().first()
+                    if t and t["created_at"] and t["sent_at"] and all(0 <= (datetime.now(timezone.utc).replace(tzinfo=None)-v).total_seconds() <= 300 for v in (t["created_at"],t["sent_at"])):
+                        telemetry[c["id"]]=dict(t)
             except Exception:
                 db.rollback()
         result=[]
@@ -111,8 +119,12 @@ def inspect():
                 e["worker_errors"]=[dict(error_info(w["LAST_ERROR_NUMBER"],w["LAST_ERROR_MESSAGE"]),worker=w["WORKER_ID"],timestamp=str(w["LAST_ERROR_TIMESTAMP"])) for w in matching]
                 issues.append(e)
             health="unhealthy" if issues else "warning" if lag is None or lag>60 else "threads_running"
-            result.append({"channel":channel,"center":centers.get((r.get("Channel_Name"),r.get("Source_Host"))),"io":io,"sql":sql,"lag_seconds":lag,"health":health,"checks":checks,"issues":issues,
-                           "local_internet":"unverified","local_mysql":"unverified","local_power":"unverified"})
+            center=centers.get((r.get("Channel_Name"),r.get("Source_Host")), {})
+            local=telemetry.get(center.get("id"),{})
+            path_down=checks["vpn"]=="no_reply" and checks["tcp"] in ("timeout","refused","connection_failed")
+            classification=("local_connectivity_failure" if local.get("internet_status")=="offline" else "suspected_local_outage") if path_down and io!="ON" else "replication_issue" if issues else "threads_running"
+            result.append({"channel":channel,"center":center.get("name"),"center_id":center.get("id"),"classification":classification,"io":io,"sql":sql,"lag_seconds":lag,"health":health,"checks":checks,"issues":issues,
+                           "local_internet":local.get("internet_status","unverified"),"local_mysql":local.get("mysql_status","unverified"),"local_vpn":local.get("vpn_status","unverified"),"local_power":"unverified"})
         _cache={"observed_at":started,"completed_at":datetime.now(timezone.utc).isoformat(),"worker_diagnostics_available":worker_available,"channels":sorted(result,key=lambda x:(x["health"]=="threads_running",x["channel"])),
                 "total":len(result),"both_on":sum(r["io"]==r["sql"]=="ON" for r in result),"unhealthy":sum(r["health"]=="unhealthy" for r in result),"warnings":sum(r["health"]=="warning" for r in result),"probe_limit":8,"lag_warning_seconds":60}
         _cached_at=time.monotonic()
