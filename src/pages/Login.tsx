@@ -50,7 +50,7 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4" style={{
+    <div className="medisoft-login min-h-screen flex items-center justify-center p-4" style={{
       background: "linear-gradient(135deg, hsl(190 60% 30%) 0%, hsl(195 70% 22%) 30%, hsl(200 60% 18%) 60%, hsl(185 50% 25%) 100%)",
     }}>
       {/* Decorative background shapes */}
@@ -60,10 +60,10 @@ const LoginPage = () => {
       </div>
 
       {/* Main card */}
-      <div className="relative w-full max-w-[900px] rounded-2xl overflow-hidden shadow-2xl flex min-h-[520px]" style={{ boxShadow: "0 25px 60px -15px rgba(0,0,0,0.5)" }}>
+      <div className="medisoft-login-card relative w-full max-w-[900px] rounded-2xl overflow-hidden shadow-2xl flex min-h-[520px]" style={{ boxShadow: "0 25px 60px -15px rgba(0,0,0,0.5)" }}>
         
         {/* Left Panel — Info */}
-        <div className="hidden lg:flex flex-col justify-center flex-1 p-10 text-white relative" style={{
+        <div className="medisoft-login-info hidden lg:flex flex-col justify-center flex-1 p-10 text-white relative" style={{
           background: "linear-gradient(180deg, hsl(195 80% 18%) 0%, hsl(200 70% 14%) 100%)",
         }}>
           <div className="flex items-center gap-3 mb-8 bg-white/10 rounded-xl px-4 py-3 w-fit backdrop-blur-sm">
@@ -103,7 +103,7 @@ const LoginPage = () => {
         </div>
 
         {/* Right Panel — Login form */}
-        <div className="flex-1 bg-white flex flex-col items-center justify-center p-10">
+        <div className="medisoft-login-form flex-1 flex flex-col items-center justify-center p-6 sm:p-10">
           <div className="mb-6 text-center">
             <div className="flex items-center justify-center gap-2 mb-1">
               <img src={medisoftLogo} alt="Medisoft" className="h-12 object-contain" />
