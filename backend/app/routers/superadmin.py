@@ -139,3 +139,48 @@ def download(uid:str,req:Grant,request:Request,db=Depends(get_db)):
     audit(db,request,"security.admin.download",uid,("Grant: " if req.enabled else "Revoke: ")+req.reason)
     db.commit()
     return {"status":"updated"}
+
+
+class OwnAccount(BaseModel):
+    username:str=Field(min_length=3,max_length=100)
+    current_password:str=Field(min_length=1,max_length=72)
+    new_password:str|None=Field(default=None,min_length=14,max_length=72)
+
+@router.get("/me")
+def own_account(request:Request,db=Depends(get_db)):
+    require(request,db)
+    row=db.execute(text("SELECT username,email,role FROM users WHERE id=:id AND role='superadmin'"),{"id":request.state.actor_id}).mappings().first()
+    if not row:
+        raise HTTPException(403,"Superadmin account unavailable")
+    return dict(row)
+
+@router.patch("/me")
+def update_own_account(req:OwnAccount,request:Request,db=Depends(get_db)):
+    require(request,db,req.current_password)
+    uid=request.state.actor_id
+    row=db.execute(text("SELECT username,password_hash FROM users WHERE id=:id AND role='superadmin' FOR UPDATE"),{"id":uid}).mappings().first()
+    if not row:
+        raise HTTPException(403,"Superadmin account unavailable")
+    username=req.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,100}",username):
+        raise HTTPException(422,"Username must contain 3–100 letters, numbers, dots, underscores or hyphens")
+    changed_username=username!=row["username"]
+    if not changed_username and req.new_password is None:
+        return {"status":"unchanged","sign_in_again":False}
+    if req.new_password is not None:
+        if len(req.new_password.encode())>72:
+            raise HTTPException(422,"Password exceeds 72 UTF-8 bytes")
+        if pwd_context.verify(req.new_password,row["password_hash"]):
+            raise HTTPException(422,"Choose a different password")
+        password_hash=strong(req.new_password,username)
+    else:
+        # Rehash the verified current password to invalidate existing JWTs even on rename.
+        password_hash=pwd_context.hash(req.current_password)
+    try:
+        db.execute(text("UPDATE users SET username=:u,password_hash=:p WHERE id=:id AND role='superadmin'"),{"u":username,"p":password_hash,"id":uid})
+        audit(db,request,"security.superadmin.self_update",uid,"Username changed: "+str(changed_username)+"; Password changed: "+str(req.new_password is not None))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,"Username already exists")
+    return {"status":"updated","sign_in_again":True}
