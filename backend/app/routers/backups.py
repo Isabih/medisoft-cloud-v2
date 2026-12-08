@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-from pydantic import BaseModel, Field, SecretStr
 from app.core.database import get_db
 from app.routers.download_access import Verify, consume, stage, recipient_active
 from app.services.email_service import send_email
@@ -84,10 +83,6 @@ def backup_inventory(db: Session = Depends(get_db)):
             "nightly_schedule":settings.nightly_backup_time,"timezone":settings.report_timezone}
 
 
-class ExportCredentials(BaseModel):
-    username: str = Field(min_length=1,max_length=100)
-    password: SecretStr
-
 @router.post("/export")
 def export_database(request: Request, center_id: str, credentials: Verify, db: Session = Depends(get_db)):
     """Generate a private, unique, compressed dump for one registered clinic.
@@ -134,6 +129,13 @@ def export_database(request: Request, center_id: str, credentials: Verify, db: S
     import fcntl
     lock = None
     work = None
+    recipient = None
+    def mark_failure():
+        if recipient:
+            try:
+                stage(credentials.challenge_id,"Export failed",0)
+            except Exception:
+                pass
     def cleanup():
         if work:
             shutil.rmtree(work,ignore_errors=True)
@@ -147,6 +149,15 @@ def export_database(request: Request, center_id: str, credentials: Verify, db: S
         except BlockingIOError:
             raise HTTPException(409,"Another database export is being prepared")
         recipient = consume(request, credentials, "download", center_id+":export")
+        stage(credentials.challenge_id,"Checking source metadata",15)
+        metadata = {}
+        # Observe source metadata using the dedicated account. Counts are not snapshot counts.
+        try:
+            raw = subprocess.check_output(["mysql","--defaults-extra-file="+str(config),"--batch","--skip-column-names","--execute","SELECT VERSION(), DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=DATABASE(); SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE=\'BASE TABLE\';",name],stderr=subprocess.DEVNULL,timeout=10,text=True).splitlines()
+            version, charset, collation = raw[0].split("\t")
+            metadata = {"mysql_version":version,"character_set":charset,"collation":collation,"observed_source_table_count":int(raw[1])}
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            metadata = {"metadata_warning":"Source metadata unavailable"}
         stage(credentials.challenge_id,"Extracting and compressing database",25)
         audit("pending","Export requested by verified recipient "+recipient["recipient_id"])
         work = Path(tempfile.mkdtemp(prefix="export-",dir=root))
@@ -198,21 +209,26 @@ def export_database(request: Request, center_id: str, credentials: Verify, db: S
         manifest = {"database":name,"size_bytes":dest.stat().st_size,
                     "sha256":sha.hexdigest(),"created_at":datetime.now(timezone.utc).isoformat(),
                     "archive_verified":True,"restore_verified":False,
-                    "source":"cloud replica","freshness_verified":False}
+                    "source":"cloud replica","freshness_verified":False,**metadata}
         audit("success","Compressed dump verified; SHA-256 "+manifest["sha256"])
         os.chmod(dest,0o600)
         (work/"ready.json").write_text(json.dumps({"actor":request.state.actor_id,"filename":dest.name,"recipient_id":recipient["recipient_id"],"manifest":manifest}))
         stage(credentials.challenge_id,"Sending completion notification",95)
-        notification = send_email(db,recipient["email"],"Medisoft database export completed",
-            "<p>Your requested database export is ready in the secure Medisoft dashboard.</p><p>Archive integrity verified. Restoration has not been tested. No patient data or download link is included in this email.</p>")
+        try:
+            notification = send_email(db,recipient["email"],"Medisoft database export completed",
+                "<p>Your requested database export is ready in the secure Medisoft dashboard.</p><p>Database: "+name+"</p><p>Archive integrity verified. Restoration has not been tested. No patient data or download link is included in this email.</p>")
+        except Exception:
+            notification = {"status":"failed"}
         stage(credentials.challenge_id,"Archive ready",100)
         return {"export_id":work.name,"filename":dest.name,"size_bytes":dest.stat().st_size,"manifest":manifest,"email_status":notification.get("status")}
     except HTTPException:
+        mark_failure()
         cleanup()
         raise
     except Exception as exc:
         import logging
         logging.getLogger(__name__).error("Export generation failed schema=%s error_type=%s",name,type(exc).__name__)
+        mark_failure()
         cleanup()
         db.rollback()
         audit("failure","Export generation failed")
