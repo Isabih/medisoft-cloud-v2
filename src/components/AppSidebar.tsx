@@ -17,6 +17,7 @@ import {
   History,
   HeartPulse,
   Command,
+  Users,
 } from "lucide-react";
 import { useServerStatus } from "@/hooks/use-server-status";
 import { useAuth } from "@/hooks/use-auth";
@@ -36,6 +37,7 @@ const navItems = [
   { title: "Reports", url: "/reports", icon: FileText },
   { title: "Audit Log", url: "/audit-logs", icon: History },
   { title: "System Health", url: "/system-health", icon: HeartPulse },
+  { title: "Users", url: "/users", icon: Users },
   { title: "Settings", url: "/settings", icon: Settings },
 ];
 
