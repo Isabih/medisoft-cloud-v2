@@ -1,0 +1,35 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ShieldCheck, RefreshCw, Download } from "lucide-react";
+import api from "@/lib/api";
+
+type Issue={thread:string;code:number;reason:string;action:string;timestamp:string|null;worker_errors?:{worker:number;code:number;reason:string;timestamp:string;action:string}[]};
+type Channel={channel:string;center:string|null;io:string;sql:string;lag_seconds:number|null;health:string;checks:{vpn:string;tcp:string;checked_at:string|null};issues:Issue[]};
+type Report={observed_at:string;completed_at:string;total:number;both_on:number;unhealthy:number;warnings:number;worker_diagnostics_available:boolean;channels:Channel[]};
+const fmt=(v:string)=>new Date(v).toLocaleString("en-GB",{timeZone:"Africa/Kigali",dateStyle:"medium",timeStyle:"medium"})+" CAT";
+const color=(v:string)=>v==="ON"?"text-emerald-700 dark:text-emerald-400":v==="CONNECTING"?"text-amber-700 dark:text-amber-400":"text-destructive";
+const comment=(r:Channel)=>r.issues.length?r.issues.map(i=>i.thread+" "+i.code+": "+(i.worker_errors?.length?i.worker_errors.map(w=>w.reason).join("; "):i.reason)).join("; "):r.health==="warning"?"Both threads ON; lag elevated or unknown":"Both threads ON; data integrity not independently verified";
+const escapeHtml=(v:unknown)=>String(v??"Unknown").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
+function printReport(r:Report){
+ const w=window.open("","_blank");
+ if(!w)return false;
+ const rows=r.channels.map(c=>"<tr><td>"+escapeHtml(c.channel)+"</td><td>"+escapeHtml(c.center||"Unregistered")+"</td><td class='"+(c.io==="ON"?"ok":"bad")+"'>"+escapeHtml(c.io)+"</td><td class='"+(c.sql==="ON"?"ok":"bad")+"'>"+escapeHtml(c.sql)+"</td><td>"+escapeHtml(c.lag_seconds)+"</td><td>"+escapeHtml(comment(c))+"<br>"+escapeHtml(c.checks.checked_at?"VPN: "+c.checks.vpn+"; TCP: "+c.checks.tcp:"Network not tested")+"</td></tr>").join("");
+ w.document.write("<!doctype html><html><head><meta charset='utf-8'><title>Medisoft Current Replication Health</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#183b48}header{background:#103b49;color:white;padding:18px;border-radius:8px}h1{font-size:23px;margin:8px 0}h2{font-size:15px}table{width:100%;border-collapse:collapse}thead{display:table-header-group}th{background:#dcefee;text-align:left}td,th{border-bottom:1px solid #ccdadd;padding:7px;vertical-align:top;overflow-wrap:anywhere}tr{break-inside:avoid}.ok{color:#15803d}.bad{color:#b91c1c}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body><header><strong>MEDISOFT CLOUD | GUARDIAN</strong><h1>Current Replication Health Report</h1>"+escapeHtml(fmt(r.observed_at))+"</header><h2>"+r.total+" channels | "+r.both_on+" both ON | "+r.unhealthy+" thread issues | "+r.warnings+" lag warnings</h2><p>Snapshot, not historical availability. Worker diagnostics: "+(r.worker_diagnostics_available?"available":"unavailable")+". Local service, power and Internet not verified. Network probes apply only to selected failed receivers.</p><table><thead><tr><th>Channel</th><th>Facility</th><th>IO</th><th>SQL</th><th>Lag (s)</th><th>Diagnostic comment</th></tr></thead><tbody>"+rows+"</tbody></table><p>Confidential technical operations report. Thread state does not prove data equality.</p></body></html>");
+ w.document.close();w.focus();w.print();return true;
+}
+export default function GuardianLive(){
+ const [data,setData]=useState<Report|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState("");
+ const [only,setOnly]=useState(false);
+ async function refresh(){setBusy(true);setError("");try{const r=await api.get("/reports/current-health",{timeout:90000});setData(r.data);}catch(e:any){setError(typeof e?.response?.data?.detail==="string"?e.response.data.detail:"Live inspection failed. Previous snapshot, if shown, is not current.");}finally{setBusy(false);}}
+ return <section className="glass-panel border rounded-2xl p-5 space-y-4">
+ <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold flex items-center gap-2"><ShieldCheck className="text-primary"/>Medisoft Guardian — Current Health</h2><p className="text-sm text-muted-foreground">All MySQL replication channels · Evidence-based inspection without AI</p></div><div className="flex gap-2"><Button disabled={busy} onClick={refresh}><RefreshCw className={"mr-2 h-4 w-4 "+(busy?"animate-spin":"")}/>{busy?"Inspecting…":"Inspect channels"}</Button><Button variant="outline" disabled={!data||busy||!!error} onClick={()=>{if(data&&!printReport(data))setError("Allow popups to print or save the PDF.");}}><Download className="mr-2 h-4 w-4"/>Print / save PDF</Button></div></div>
+ {error&&<p role="alert" className="text-destructive text-sm">{error}</p>}
+ {busy&&<p role="status" className="text-sm animate-pulse">Reading MySQL status and checking failed receiver connectivity…</p>}
+ {!data&&!busy&&<p className="text-sm text-muted-foreground">Select Inspect channels to collect a fresh snapshot. Results may be cached for 60 seconds.</p>}
+ {data&&<><p className="text-xs text-muted-foreground">Observed {fmt(data.observed_at)} · Worker diagnostics {data.worker_diagnostics_available?"available":"unavailable"}</p><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[["Channels",data.total],["Both threads ON",data.both_on],["Thread issues",data.unhealthy],["Lag warnings",data.warnings]].map(([label,n])=><div key={label} className="bg-card rounded-xl border p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="text-2xl font-bold">{n}</p></div>)}</div>
+ <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={only} onChange={e=>setOnly(e.target.checked)}/>Show issues only (PDF always includes all channels)</label>
+ <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{["Channel","IO","SQL","Lag","Diagnostic evidence and action"].map(h=><th key={h} className="p-3 text-left">{h}</th>)}</tr></thead><tbody>{data.channels.filter(r=>!only||r.health!=="threads_running").map(r=><tr key={r.channel} className="border-t align-top"><td className="p-3 font-medium">{r.channel}<p className="text-xs text-muted-foreground">{r.center||"Unregistered"}</p></td><td className={"p-3 font-semibold "+color(r.io)}>{r.io}</td><td className={"p-3 font-semibold "+color(r.sql)}>{r.sql}</td><td className="p-3">{r.lag_seconds===null?"Unknown":r.lag_seconds+"s"}</td><td className="p-3 max-w-xl"><p className="font-medium">{comment(r)}</p>{r.issues.map(i=><div key={i.thread} className="mt-2 text-xs"><p>{i.action}</p><p className="text-muted-foreground">Last recorded error: {i.timestamp||"Unknown"} (MySQL reported)</p>{i.worker_errors?.map(w=><p key={w.worker}>Worker {w.worker}: {w.reason} · {w.timestamp}</p>)}</div>)}{r.io!=="ON"&&<p className="mt-2 text-xs">VPN: {r.checks.vpn} · TCP: {r.checks.tcp}. Local Internet, power and service status unverified.</p>}</td></tr>)}</tbody></table></div></>}
+ </section>;
+}
