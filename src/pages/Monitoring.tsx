@@ -591,7 +591,7 @@ const MonitoringPage = () => {
                           >
                             {["ok", "online"].includes(centerDetail.cloud_connection || "")
                               ? "✓ Connected"
-                              : centerDetail.cloud_connection === "offline" ? "✗ Failed" : "Unknown"}
+                              : ["offline", "failed"].includes(centerDetail.cloud_connection || "") ? "✗ Failed" : "Unknown"}
                           </p>
                         </div>
 
