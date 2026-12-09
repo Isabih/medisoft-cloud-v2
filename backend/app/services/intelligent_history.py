@@ -73,5 +73,10 @@ def history(db):
             item["bytes_per_second"]=None
             item["handler_operations_per_second"]=None
         out.append(item)
-    return {"channels":out,"hour_basis":"sample end time; partial coverage; includes protocol traffic"}
+    from app.services.intelligent_guardian import inspect_configuration, classify
+    states={r["channel"]:r["state"] for r in inspect_configuration(db)}
+    for item in out:
+        item["configuration_state"]=states.get(item["channel"],"unknown")
+        item["findings"]=classify(item["io_state"],item["sql_state"],item["registry_matches"],item["configuration_state"])
+    return {"configuration":states,"channels":out,"hour_basis":"sample end time; partial coverage; includes protocol traffic"}
 

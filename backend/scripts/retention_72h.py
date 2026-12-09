@@ -10,6 +10,7 @@ from app.core.database import SessionLocal
 
 # Fixed identifiers only. Unknown schema variants are reported, never guessed.
 PLAN = {
+    "mc_intelligent_samples": ("observed_at", ""),
     "hybrid_diagnoses": ("created_at", ""),
     "source_agent_reports": ("created_at", ""),
     "cloud_replica_reports": ("created_at", ""),

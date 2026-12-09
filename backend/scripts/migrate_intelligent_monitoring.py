@@ -19,5 +19,11 @@ def main():
            INDEX mc_int_time(observed_at), INDEX mc_int_channel(channel,id)
           ) ENGINE=InnoDB
         """))
+        db.execute(text("""
+          CREATE TABLE IF NOT EXISTS mc_intelligent_baseline (
+           channel VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
+           fingerprint CHAR(64) NOT NULL, approved_at DATETIME(6) NOT NULL
+          ) ENGINE=InnoDB
+        """))
 if __name__ == "__main__":
     main()
