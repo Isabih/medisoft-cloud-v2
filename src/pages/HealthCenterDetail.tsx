@@ -1,3 +1,4 @@
+import FacilityIntelligence from "@/components/FacilityIntelligence";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 
@@ -189,6 +190,7 @@ export default function HealthCenterDetail() {
             <TabsTrigger value="actions">Actions</TabsTrigger>
             <TabsTrigger value="sms">SMS</TabsTrigger>
             <TabsTrigger value="guardian">Guardian Diagnostics</TabsTrigger>
+            <TabsTrigger value="intelligence">Intelligence</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
@@ -342,6 +344,7 @@ export default function HealthCenterDetail() {
             </Card>
           </TabsContent>
 
+          <TabsContent value="intelligence" className="space-y-4"><FacilityIntelligence channel={hc.replication_channel}/><GuardianFacilityPanel center={hc}/></TabsContent>
           <TabsContent value="guardian">
             <GuardianFacilityPanel center={hc} />
           </TabsContent>

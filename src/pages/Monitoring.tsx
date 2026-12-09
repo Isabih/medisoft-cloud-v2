@@ -1,3 +1,5 @@
+import GuardianLive from "@/components/GuardianLive";
+import FacilityIntelligence from "@/components/FacilityIntelligence";
 import { useEffect, useState, useMemo } from "react";
 import api from "@/lib/api";
 import { OrdersComparisonPanel } from "@/components/OrdersComparisonPanel";
@@ -306,6 +308,7 @@ const MonitoringPage = () => {
             )}
           </div>
         </PageHeader>
+        <details className="border rounded-xl p-3"><summary className="cursor-pointer font-semibold">National Intelligent Monitoring · all replication channels</summary><div className="mt-3"><GuardianLive/></div></details>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Card>
@@ -446,8 +449,10 @@ const MonitoringPage = () => {
                   <TabsTrigger value="drift">Drift Detection</TabsTrigger>
                   <TabsTrigger value="metrics">Metrics History</TabsTrigger>
                   <TabsTrigger value="timeline">Event Timeline</TabsTrigger>
+                  <TabsTrigger value="intelligence">Intelligence</TabsTrigger>
                 </TabsList>
 
+                <TabsContent value="intelligence"><FacilityIntelligence channel={centerDetail.replication_channel}/></TabsContent>
                 <TabsContent value="overview" className="space-y-4">
                   <Card>
                     <CardContent className="p-5">
