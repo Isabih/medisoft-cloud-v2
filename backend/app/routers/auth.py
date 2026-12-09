@@ -67,15 +67,18 @@ class ChangePassword(BaseModel):
 
 @router.post("/change-password")
 def change_password(req:ChangePassword,request:Request,db:Session=Depends(get_db)):
-    from app.routers.superadmin import strong,audit
+    from app.routers.superadmin import strong,audit,temporary_admin_password
     if request.headers.get("x-forwarded-proto")!="https" or db.execute(text("SELECT DATABASE()")).scalar()!="central_monitoring":
         raise HTTPException(403,"Private HTTPS monitoring access required")
     row=db.execute(text("SELECT username,password_hash,role FROM users WHERE id=:id FOR UPDATE"),{"id":request.state.actor_id}).mappings().first()
     if not row or row["role"] not in ("admin","admin_pending") or not pwd_context.verify(req.current_password,row["password_hash"]):
         raise HTTPException(403,"Current password rejected")
+    if len(req.new_password.encode("utf-8"))>72:
+        raise HTTPException(422,"Password exceeds 72 UTF-8 bytes")
     if pwd_context.verify(req.new_password,row["password_hash"]):
         raise HTTPException(422,"Choose a different password")
-    db.execute(text("UPDATE users SET password_hash=:p,role='admin' WHERE id=:id"),{"p":strong(req.new_password,row["username"]),"id":request.state.actor_id})
+    password_hash = temporary_admin_password(req.new_password) if row["role"]=="admin_pending" else strong(req.new_password,row["username"])
+    db.execute(text("UPDATE users SET password_hash=:p,role='admin' WHERE id=:id"),{"p":password_hash,"id":request.state.actor_id})
     audit(db,request,"security.password.change",request.state.actor_id,"Administrator changed own password")
     db.commit()
     return {"status":"changed","sign_in_again":True}
