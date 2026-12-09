@@ -475,8 +475,8 @@ const DashboardPage = () => {
         </div>
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-          <div className="xl:col-span-2">{cloudStatus && <CloudServerWidget data={cloudStatus} />}</div>
-          <DatabaseIntegrityPanel />
+          <div className="min-w-0 xl:col-span-2">{cloudStatus ? <CloudServerWidget data={cloudStatus} /> : <EmptyMetricCard title="Cloud infrastructure" description="Awaiting server metrics" icon={<Activity/>}/>}</div>
+          <div className="min-w-0 min-h-0 max-h-[520px] xl:max-h-none xl:relative"><div className="h-full xl:absolute xl:inset-0"><DatabaseIntegrityPanel /></div></div>
         </div>
 
         <LiveStreamChart />
@@ -533,7 +533,7 @@ const DashboardPage = () => {
                       { key: "ram_usage" as SortKey, label: "RAM" },
                       { key: "disk_usage" as SortKey, label: "Disk" },
                       { key: null, label: "Drift" },
-                      { key: null, label: "DB Health" },
+                      { key: null, label: "DB Health (estimate)" },
                       { key: "unresolved_alerts" as SortKey, label: "Alerts" },
                       { key: null, label: "Heal" },
                     ].map(({ key, label }) => (
@@ -610,7 +610,7 @@ const DashboardPage = () => {
                         <ResourceCell value={c.disk_usage} />
                       </td>
                       <td className="p-3">
-                        {c.drift_detected ? (
+                        {(c as any).orders_diagnostics?.orders_estimated_difference != null && (c as any).orders_diagnostics.orders_estimated_difference !== 0 ? (
                           <Badge
                             variant="secondary"
                             className="border border-warning/30 bg-warning/15 text-[10px] text-warning"
@@ -618,16 +618,16 @@ const DashboardPage = () => {
                             Drift
                           </Badge>
                         ) : (
-                          <span className="text-[11px] text-success">✓</span>
+                          <span className="text-[11px] text-muted-foreground">Unverified</span>
                         )}
                       </td>
                       <td className="p-3">
                         <div className="min-w-[120px]">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold">{c.data_health_score ?? "—"}%</span>
-                            <span className="text-[10px] text-muted-foreground">{c.rows_difference ?? 0} rows</span>
+                            <span className="text-[11px] font-semibold">{(c as any).orders_diagnostics?.count_similarity_percent == null ? "Unavailable" : (c as any).orders_diagnostics.count_similarity_percent.toFixed(2)+"%"}</span>
+                            <span className="text-[10px] text-muted-foreground">Unverified</span>
                           </div>
-                          <Progress value={Number(c.data_health_score ?? 0)} className="mt-1 h-1.5" />
+                          {(c as any).orders_diagnostics?.count_similarity_percent != null && <Progress value={(c as any).orders_diagnostics.count_similarity_percent} className="mt-1 h-1.5" />}
                         </div>
                       </td>
                       <td className="p-3">
@@ -657,7 +657,7 @@ const DashboardPage = () => {
         {hasLiveData ? (
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
             <div className="xl:col-span-2">
-              <SyncCharts />
+              <SyncCharts centers={centers} />
             </div>
 
             <div className="space-y-6">
