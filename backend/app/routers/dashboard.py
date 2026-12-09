@@ -181,14 +181,21 @@ def dashboard_summary(db: Session = Depends(get_db)):
 
 @router.get("/sync-activity")
 def sync_activity(db: Session = Depends(get_db)):
+    # Count actual authenticated heartbeat reports, not replicated transactions.
     rows = db.execute(text("""
-        SELECT DATE(received_at) AS day, COUNT(*) AS heartbeat_count
-        FROM heartbeat_logs
-        WHERE received_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-        GROUP BY DATE(received_at)
-        ORDER BY day
+        SELECT DATE_FORMAT(r.created_at + INTERVAL 2 HOUR, '%Y-%m-%d %H:00') AS hour,
+               COUNT(*) AS reports
+        FROM source_agent_reports r
+        JOIN health_centers h ON h.foss_id=r.foss_id
+          AND h.database_name=r.db_name AND h.replication_channel=r.channel_name
+          AND h.source_host=r.source_peer_ip
+        WHERE r.created_at >= UTC_TIMESTAMP() - INTERVAL 24 HOUR
+          AND r.created_at <= UTC_TIMESTAMP() AND r.telemetry_revision=2
+        GROUP BY hour ORDER BY hour
     """)).mappings().all()
-    return [dict(r) for r in rows]
+    return {"sync_activity":[dict(r) for r in rows],
+            "activity_basis":"Authenticated agent reports per hour (CAT), not replicated transactions",
+            "data_volume":[], "volume_reason":"Replication byte counters are not collected; database size is not transfer volume."}
 
 
 @router.get("/alerts")
