@@ -430,7 +430,53 @@ def get_health_center(center_id: str, db: Session = Depends(get_db)):
     for center in list_health_centers(db):
         if center["id"] == center_id:
             center["resources"] = {k: center.get(k) for k in ("cpu_usage", "ram_usage", "disk_usage")}
-            center["comparison"] = {"status": "unknown", "message": "Orders comparison not verified"}
+            from app.services.orders_comparison_safe import compare_orders
+            from app.services.guardian_live import error_info
+            center["comparison"] = compare_orders(db, {**center, "orders_estimated_rows":center.get("orders_estimated_rows")})
+            # Use persisted cloud observations, not the most recent retry error timestamp.
+            center["io_connecting_since"] = None
+            center["io_connecting_observed_seconds"] = None
+            if str(center.get("replica_io","")).lower()=="connecting":
+                try:
+                    history=db.execute(text("""
+                        SELECT checked_at,io_running FROM cloud_replica_reports
+                        WHERE health_center_id=:id AND foss_id=:f AND db_name=:d AND channel_name=:c AND source_host=:h
+                          AND checked_at >= UTC_TIMESTAMP()-INTERVAL 7 DAY
+                        ORDER BY checked_at DESC LIMIT 10000
+                    """),{"id":center["id"],"f":center["foss_id"],"d":center["database_name"],"c":center["replication_channel"],"h":center["source_host"]}).mappings().all()
+                    first=latest=None
+                    for row in history:
+                        stamp=row["checked_at"]
+                        if not stamp or str(row["io_running"]).lower()!="connecting":
+                            break
+                        if first and (first-stamp).total_seconds()>180:
+                            break
+                        latest=latest or stamp
+                        first=stamp
+                    if first and latest:
+                        center["io_connecting_since"]=first.replace(tzinfo=timezone.utc).isoformat()
+                        center["io_connecting_observed_seconds"]=int((latest-first).total_seconds())
+                except Exception:
+                    db.rollback()
+            # Last authenticated report remains visible even when it becomes stale.
+            last=db.execute(text("""
+                SELECT sent_at,created_at FROM source_agent_reports
+                WHERE foss_id=:f AND db_name=:d AND channel_name=:c AND source_peer_ip=:h AND telemetry_revision=2
+                ORDER BY id DESC LIMIT 1
+            """),{"f":center["foss_id"],"d":center["database_name"],"c":center["replication_channel"],"h":center["source_host"]}).mappings().first()
+            center["heartbeat_sent_at"]=last["sent_at"].replace(tzinfo=timezone.utc).isoformat() if last and last["sent_at"] else None
+            center["heartbeat_received_at"]=last["created_at"].replace(tzinfo=timezone.utc).isoformat() if last and last["created_at"] else None
+            # Use existing diagnosis evidence, never expose raw SQL or patient row values.
+            center["guardian_diagnosis"]=None
+            try:
+                import json
+                incident=db.execute(text("SELECT diagnosis_json,last_checked FROM replication_io_incidents WHERE foss_id=:f"),{"f":center["foss_id"]}).mappings().first()
+                if incident and incident["last_checked"] and 0 <= (datetime.now(timezone.utc).replace(tzinfo=None)-incident["last_checked"]).total_seconds() <= 180:
+                    d=json.loads(incident["diagnosis_json"])
+                    center["guardian_diagnosis"]={k:d.get(k) for k in ("io_state","cause_code","confidence","reason","suggested_solution","checks","checked_at")}
+            except Exception:
+                db.rollback()
+
             return center
     raise HTTPException(404, "Health center not found")
 
