@@ -1,0 +1,629 @@
+{
+  "uid": "medicloud-intelligence",
+  "title": "Medicloud - National Replication Intelligence",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "Africa/Kigali",
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "channel",
+        "label": "Replication channel",
+        "type": "query",
+        "datasource": {
+          "type": "mysql",
+          "uid": "medicloud-mysql"
+        },
+        "query": "SELECT DISTINCT channel AS __text,channel AS __value FROM mc_intelligent_samples ORDER BY channel",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Fresh channels",
+      "description": "Zero means no fresh observations, not zero configured channels.",
+      "type": "stat",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(*) AS value  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring})",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 2,
+      "title": "IO running",
+      "description": "Fresh samples only.",
+      "type": "stat",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN COUNT(*)=0 THEN NULL ELSE SUM(CASE WHEN s.io_state='ON' THEN 1 ELSE 0 END) END AS value  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring})",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "title": "IO connecting",
+      "description": "Fresh samples only.",
+      "type": "stat",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN COUNT(*)=0 THEN NULL ELSE SUM(CASE WHEN s.io_state='CONNECTING' THEN 1 ELSE 0 END) END AS value  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring})",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 4,
+      "title": "SQL stopped",
+      "description": "Fresh samples only.",
+      "type": "stat",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN COUNT(*)=0 THEN NULL ELSE SUM(CASE WHEN s.sql_state='OFF' THEN 1 ELSE 0 END) END AS value  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring})",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Registry matched",
+      "description": "Fresh samples only.",
+      "type": "stat",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN COUNT(*)=0 THEN NULL ELSE SUM(CASE WHEN s.registry_matches=1 THEN 1 ELSE 0 END) END AS value  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring})",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Registry missing / ambiguous",
+      "description": "Fresh samples only.",
+      "type": "stat",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN COUNT(*)=0 THEN NULL ELSE SUM(CASE WHEN COALESCE(s.registry_matches,0)<>1 THEN 1 ELSE 0 END) END AS value  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring})",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Receiver throughput",
+      "description": "Includes protocol traffic; missing intervals are unknown.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(observed_at,'1m'), channel AS metric, SUM(received_bytes)/NULLIF(SUM(CASE WHEN received_bytes IS NOT NULL THEN interval_seconds ELSE 0 END),0) AS value FROM mc_intelligent_samples WHERE $__timeFilter(observed_at) AND channel IN (${channel:sqlstring}) GROUP BY 1,channel ORDER BY 1",
+          "format": "time_series",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Receiver state",
+      "description": "",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(s.io_state,'UNKNOWN') AS status,COUNT(*) AS total  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring}) GROUP BY 1",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "title": "SQL handler operations",
+      "description": "Not committed row counts.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(observed_at,'1m'), channel AS metric, SUM(handler_operations)/NULLIF(SUM(CASE WHEN handler_operations IS NOT NULL THEN interval_seconds ELSE 0 END),0) AS value FROM mc_intelligent_samples WHERE $__timeFilter(observed_at) AND channel IN (${channel:sqlstring}) GROUP BY 1,channel ORDER BY 1",
+          "format": "time_series",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "SQL state",
+      "description": "",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 13,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(s.sql_state,'UNKNOWN') AS status,COUNT(*) AS total  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring}) GROUP BY 1",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "title": "Trailing hour received MB and coverage",
+      "description": "",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT channel,ROUND(SUM(received_bytes)/1000000,4) received_mb,ROUND(SUM(CASE WHEN received_bytes IS NOT NULL THEN interval_seconds ELSE 0 END),1) coverage_seconds FROM mc_intelligent_samples WHERE observed_at>=UTC_TIMESTAMP()-INTERVAL 1 HOUR AND channel IN (${channel:sqlstring}) GROUP BY channel ORDER BY received_mb DESC",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "title": "Channels requiring attention",
+      "description": "",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT s.channel,s.io_state,s.sql_state,s.registry_matches,s.filter_count  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE (COALESCE(s.io_state,'UNKNOWN')<>'ON' OR COALESCE(s.sql_state,'UNKNOWN')<>'ON' OR COALESCE(s.registry_matches,0)<>1) AND s.channel IN (${channel:sqlstring}) ORDER BY s.channel",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "title": "Fresh channel measurements",
+      "description": "",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT s.channel,s.io_state,s.sql_state,s.bytes_per_second,s.handler_operations_per_second,s.registry_matches,s.filter_count,s.observed_at  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring}) ORDER BY s.channel",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "title": "Baseline approval (not drift verification)",
+      "description": "",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "rawSql": "SELECT s.channel,CASE WHEN b.channel IS NULL THEN 'UNAPPROVED' ELSE 'BASELINE EXISTS' END approval  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  LEFT JOIN mc_intelligent_baseline b ON b.channel=s.channel WHERE s.channel IN (${channel:sqlstring}) ORDER BY s.channel",
+          "format": "table",
+          "datasource": {
+            "type": "mysql",
+            "uid": "medicloud-mysql"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}
