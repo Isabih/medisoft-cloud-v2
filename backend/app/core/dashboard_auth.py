@@ -71,6 +71,7 @@ def install_guard(app):
             return await call_next(request)
         registration_routes = {
             ("GET", prefix + "/reports/current-health"),
+            ("GET", prefix + "/reports/intelligent-metrics"),
             ("GET", prefix + "/reports/operational"),
             ("GET", prefix + "/reports/daily"),
             ("GET", prefix + "/reports/incident-history"),

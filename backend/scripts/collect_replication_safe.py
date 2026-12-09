@@ -1,4 +1,5 @@
 """Collect registered channel states; writes only central monitoring reports."""
+import os
 import time
 import logging
 from datetime import datetime, timezone
@@ -48,6 +49,14 @@ if __name__ == "__main__":
             logging.exception("Collection failed")
             if "--once" in sys.argv:
                 raise
+        if os.getenv('MEDICLOUD_INTELLIGENT_METRICS', 'false').lower() == 'true':
+            try:
+                from app.services.intelligent_history import collect_history
+                logging.info('Collected %s intelligent channels', collect_history())
+            except Exception:
+                logging.exception('Intelligent collection failed')
+                if '--once' in sys.argv:
+                    raise
         if "--once" in sys.argv:
             break
         time.sleep(15)
