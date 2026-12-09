@@ -16,7 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AutoHealButton } from "@/components/AutoHealButton";
-import { AiDiagnosePanel } from "@/components/AiDiagnosePanel";
+import { kigaliTime } from "@/lib/kigali-time";
+import { GuardianFacilityPanel } from "@/components/GuardianFacilityPanel";
 import { HeartbeatTimeline } from "@/components/HeartbeatTimeline";
 
 import api, { fetchHealthCenter, fetchSmsLogs } from "@/lib/api";
@@ -93,28 +94,17 @@ export default function HealthCenterDetail() {
 
   const [contacts,setContacts] = useState<Record<string,string>|null>(null);
   const [savingContacts,setSavingContacts] = useState(false);
-  const { data: hc, refetch: refreshCenter } = useQuery({
+  const { data: hc, refetch: refreshCenter, isPending: loadingReport, isError: centerError } = useQuery({
     queryKey: ["health-center", id],
     queryFn: async () => (await fetchHealthCenter(id!)).data,
     enabled: !!id,
+    ...LIVE_QUERY_OPTIONS,
+    refetchInterval: 15000,
   });
 
   const fossId: string | undefined = hc?.foss_id;
 
-  const { data: report, isPending: loadingReport, refetch: refetchReport } =
-    useQuery<SourceReport | null>({
-      queryKey: ["source-report", fossId],
-      queryFn: async () => {
-        const c = (await fetchHealthCenter(id!)).data;
-        if (!c.agent_last_report) return null;
-        return {...c, db_name:c.database_name, received_at:c.agent_last_report,
-          channel_name:c.replication_channel, database_size_mb:c.local_size_mb, io_running:c.replica_io, sql_running:c.replica_sql,
-          local_row_count:c.local_rows_count, vpn_status:c.vpn_status ?? "unknown"};
-      },
-      enabled: !!fossId,
-      ...LIVE_QUERY_OPTIONS,
-      refetchInterval: 15000,
-    });
+  const report: SourceReport|null = hc?.agent_last_report ? {...hc,db_name:hc.database_name,received_at:hc.heartbeat_received_at||hc.agent_last_report,channel_name:hc.replication_channel,database_size_mb:hc.local_size_mb,io_running:hc.replica_io,sql_running:hc.replica_sql,local_row_count:hc.local_rows_count,vpn_status:hc.vpn_status??"unknown"} : null;
 
   const { data: actions = [], refetch: refetchActions } = useQuery<AgentAction[]>({
     queryKey: ["agent-actions", fossId],
@@ -151,17 +141,17 @@ export default function HealthCenterDetail() {
     return (
       <DashboardLayout>
         <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          {centerError?<Button onClick={()=>refreshCenter()}>Unable to load center — retry</Button>:<Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />}
         </div>
       </DashboardLayout>
     );
   }
 
-  const ioOk = (report?.io_running || "").toLowerCase() === "yes";
-  const sqlOk = (report?.sql_running || "").toLowerCase() === "yes";
+  const ioOk = ["yes","on"].includes(String(hc.replica_io||"").toLowerCase());
+  const sqlOk = ["yes","on"].includes(String(hc.replica_sql||"").toLowerCase());
   const lastSeen = report?.received_at ? new Date(report.received_at) : null;
   const ageMin = lastSeen ? Math.floor((Date.now() - lastSeen.getTime()) / 60000) : null;
-  const online = ageMin !== null && ageMin < 3;
+  const online = ageMin !== null && Number.isFinite(ageMin) && ageMin >= 0 && ageMin < 3;
 
   return (
     <DashboardLayout>
@@ -183,8 +173,8 @@ export default function HealthCenterDetail() {
             <span className={cn("inline-block h-2 w-2 rounded-full", online ? "bg-success animate-pulse" : "bg-destructive")} />
             {online ? `Online · ${ageMin}m ago` : ageMin === null ? "No telemetry yet" : `Offline · ${ageMin}m`}
           </Badge>
-          {report && <StatusPill ok={ioOk} label={`IO ${report.io_running || "?"}`} />}
-          {report && <StatusPill ok={sqlOk} label={`SQL ${report.sql_running || "?"}`} />}
+          <StatusPill ok={ioOk} label={`IO ${hc.replica_io || "Unknown"}`} />
+          <StatusPill ok={sqlOk} label={`SQL ${hc.replica_sql || "Unknown"}`} />
           {report?.vpn_status && (
             <Badge variant="outline">VPN {report.vpn_status}</Badge>
           )}
@@ -198,10 +188,11 @@ export default function HealthCenterDetail() {
             <TabsTrigger value="resources">Resources</TabsTrigger>
             <TabsTrigger value="actions">Actions</TabsTrigger>
             <TabsTrigger value="sms">SMS</TabsTrigger>
-            <TabsTrigger value="ai">AI Diagnose</TabsTrigger>
+            <TabsTrigger value="guardian">Guardian Diagnostics</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
+            <GuardianFacilityPanel center={hc} />
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -240,8 +231,8 @@ export default function HealthCenterDetail() {
                     <Row k="Connected replicas" v={report.connected_replicas == null ? "Unknown" : String(report.connected_replicas)} />
                     <Row k="Local rows (estimated)" v={report.local_row_count?.toLocaleString()} />
                     <Row k="DB size" v={`${report.database_size_mb} MB`} />
-                    <Row k="Last sent" v={report.sent_at} />
-                    <Row k="Last received" v={report.received_at} />
+                    <Row k="Last sent" v={kigaliTime(hc.heartbeat_sent_at)} />
+                    <Row k="Last received" v={kigaliTime(hc.heartbeat_received_at)} />
                   </dl>
                 )}
               </CardContent>
@@ -309,7 +300,7 @@ export default function HealthCenterDetail() {
                     {actions.map((a) => (
                       <div key={a.id} className="flex items-center justify-between rounded-lg border p-2 text-xs">
                         <div className="font-mono">{a.action}</div>
-                        <div className="text-muted-foreground">{new Date(a.created_at).toLocaleString()}</div>
+                        <div className="text-muted-foreground">{kigaliTime(a.created_at)}</div>
                         <Badge variant={a.status === "done" ? "default" : a.status === "failed" ? "destructive" : "outline"}>
                           {a.status}
                         </Badge>
@@ -342,7 +333,7 @@ export default function HealthCenterDetail() {
                           </Badge>
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground">{s.message}</p>
-                        <p className="mt-1 text-[10px] text-muted-foreground">{s.sent_at}</p>
+                        <p className="mt-1 text-[10px] text-muted-foreground">{kigaliTime(s.sent_at)}</p>
                       </div>
                     ))}
                   </div>
@@ -351,8 +342,8 @@ export default function HealthCenterDetail() {
             </Card>
           </TabsContent>
 
-          <TabsContent value="ai">
-            <AiDiagnosePanel centerId={id!} />
+          <TabsContent value="guardian">
+            <GuardianFacilityPanel center={hc} />
           </TabsContent>
         </Tabs>
       </div>
