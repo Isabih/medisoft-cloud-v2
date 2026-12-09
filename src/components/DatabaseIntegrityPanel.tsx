@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { fetchCentersLive } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +11,7 @@ import { LIVE_QUERY_OPTIONS } from "@/lib/query";
 
 export function DatabaseIntegrityPanel() {
 
+  const [selected,setSelected]=useState<string|null>(null);
   const { data: liveCenters, isError, refetch } = useQuery({
     queryKey: ["centers-live"],
     queryFn: async () => (await fetchCentersLive()).data,
@@ -22,14 +26,14 @@ export function DatabaseIntegrityPanel() {
   const status = !verified ? "Not verified" : score >= 90 ? "Healthy" : score >= 70 ? "Minor Drift" : score >= 40 ? "Major Drift" : "Critical Drift";
 
   return (
-    <Card className="rounded-2xl shadow-sm">
+    <Card className="rounded-2xl shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-sm">
           <Database className="h-4 w-4 text-primary" />
           Orders integrity verification
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3 flex flex-col min-h-0 flex-1">
         {isError&&<div className="text-sm text-destructive">Integrity request failed. <button className="underline" onClick={()=>refetch()}>Retry</button></div>}
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -48,10 +52,14 @@ export function DatabaseIntegrityPanel() {
           <div className="rounded-xl border p-3"><p className="text-muted-foreground">Zero reported lag</p><p className="font-bold text-success">{centers.filter((c:any)=>c.orders_diagnostics?.replication_lag_seconds===0).length}</p></div>
           <div className="rounded-xl border p-3"><p className="text-muted-foreground">Unverified integrity</p><p className="font-bold">{centers.length}</p></div>
         </div>
-        <div className="border-t pt-3 space-y-3">
+        <div className="border-t pt-3 space-y-2 min-h-0 flex-1 flex flex-col">
           <p className="font-semibold text-sm">Orders-only verification & server clocks</p>
           <p className="text-xs text-muted-foreground">Read-only schema inspection every 60 seconds. Counts remain unverified until the local agent reports orders at a matching replication checkpoint.</p>
-          {centers.map((center: any) => {
+          <div className="overflow-y-auto min-h-0 max-h-48 space-y-2 pr-1">
+          {centers.map((center:any)=>{const d=center.orders_diagnostics;const delta=d?.orders_estimated_difference;return <div key={center.foss_id} className="rounded-xl border p-3 text-xs"><div className="flex items-center justify-between gap-2"><strong>{center.name||center.foss_id}</strong><Button size="sm" variant="ghost" onClick={()=>setSelected(center.foss_id)}>View more</Button></div><p className="text-muted-foreground">{!d?"Diagnostics unavailable":d.replication_lag_seconds>0?"Replication lag: "+d.replication_lag_seconds+"s":delta==null?"Counts unavailable":delta!==0?"Estimated count difference: "+Number(delta).toLocaleString():"Estimated counts match; integrity unverified"}</p>{d?.count_similarity_percent!=null&&<p className="font-medium mt-1">{d.count_similarity_percent}% estimated similarity</p>}</div>})}
+          </div>
+          <Dialog open={selected!==null} onOpenChange={open=>{if(!open)setSelected(null)}}><DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Orders verification & server clocks</DialogTitle><DialogDescription>Estimates do not prove record equality.</DialogDescription></DialogHeader>
+          {centers.filter((c:any)=>c.foss_id===selected).map((center: any) => {
             const d = center.orders_diagnostics;
             if (!d) return null;
             return <div key={center.foss_id} className="rounded-xl border p-3 space-y-2 text-xs">
@@ -77,6 +85,7 @@ export function DatabaseIntegrityPanel() {
               {center.io_diagnostics?.suggested_solution && <p>Suggested action: {center.io_diagnostics.suggested_solution}</p>}
             </div>;
           })}
+          </DialogContent></Dialog>
           {!centers.length && <p className="text-xs text-muted-foreground">No live center reports available.</p>}
         </div>
       </CardContent>
