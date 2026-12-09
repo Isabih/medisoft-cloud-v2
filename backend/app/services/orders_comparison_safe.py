@@ -1,9 +1,31 @@
 """Read-only, selected-facility orders comparison. Never reads patient rows."""
 import re
 import os
+import threading
+import time
+
+_count_lock = threading.Lock()
+_count_cache = {}
 from datetime import datetime, timezone, timedelta
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+
+def exact_cloud_count(db, name):
+    # Serialize expensive counts across facilities; cache failures too.
+    with _count_lock:
+        cached = _count_cache.get(name)
+        if cached and time.monotonic() - cached[0] < 600:
+            return cached[1]
+        try:
+            value = int(db.execute(text("SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(*) FROM `" + name + "`.`orders`")).scalar())
+            result = (value, datetime.now(timezone.utc).isoformat(), "Exact cloud count; independently sampled")
+        except SQLAlchemyError:
+            db.rollback()
+            result = (None, None, "Exact count timed out or permission unavailable")
+        if len(_count_cache) >= 512:
+            _count_cache.pop(next(iter(_count_cache)))
+        _count_cache[name] = (time.monotonic(), result)
+        return result
 
 def compare_orders(db, center):
     name=center["database_name"]
@@ -40,8 +62,7 @@ def compare_orders(db, center):
             result["count_similarity_percent"]=round(100*min(a,b)/max(a,b),2) if max(a,b)>0 else 100
         # Exact cloud count only when explicitly requested by server configuration.
         if os.getenv("MEDISOFT_ORDERS_EXACT_COUNT","false").lower()=="true":
-            result["cloud_orders_exact"]=db.execute(text(f"SELECT /*+ MAX_EXECUTION_TIME(3000) */ COUNT(`order_id`) FROM `{name}`.`orders`")).scalar()
-            result["exact_reason"]="Measured cloud count"
+            result["cloud_orders_exact"], result["cloud_exact_sampled_at"], result["exact_reason"] = exact_cloud_count(db, name)
         date_col=os.getenv("MEDISOFT_ORDERS_DATE_COLUMN","date")
         basis=os.getenv("MEDISOFT_ORDERS_DATE_BASIS","Africa/Kigali")
         valid={r["COLUMN_NAME"]:r["DATA_TYPE"] for r in rows}
