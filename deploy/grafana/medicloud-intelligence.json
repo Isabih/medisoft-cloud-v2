@@ -2,11 +2,11 @@
   "uid": "medicloud-intelligence",
   "title": "Medicloud - National Replication Intelligence",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "Africa/Kigali",
   "refresh": "30s",
   "time": {
-    "from": "now-6h",
+    "from": "now-15m",
     "to": "now"
   },
   "templating": {
@@ -369,7 +369,7 @@
       "id": 8,
       "title": "Receiver state",
       "description": "",
-      "type": "table",
+      "type": "piechart",
       "datasource": {
         "type": "mysql",
         "uid": "medicloud-mysql"
@@ -384,7 +384,7 @@
         {
           "refId": "A",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(s.io_state,'UNKNOWN') AS status,COUNT(*) AS total  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring}) GROUP BY 1",
+          "rawSql": "SELECT COUNT(*) AS total,COALESCE(s.io_state,'UNKNOWN') AS status  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id WHERE s.channel IN (${channel:sqlstring})  GROUP BY 2",
           "format": "table",
           "datasource": {
             "type": "mysql",
@@ -399,7 +399,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/total/"
+        },
+        "pieType": "donut",
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        }
+      }
     },
     {
       "id": 9,
@@ -449,7 +463,7 @@
       "id": 10,
       "title": "SQL state",
       "description": "",
-      "type": "table",
+      "type": "piechart",
       "datasource": {
         "type": "mysql",
         "uid": "medicloud-mysql"
@@ -464,7 +478,7 @@
         {
           "refId": "A",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(s.sql_state,'UNKNOWN') AS status,COUNT(*) AS total  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id  WHERE s.channel IN (${channel:sqlstring}) GROUP BY 1",
+          "rawSql": "SELECT COUNT(*) AS total,COALESCE(s.sql_state,'UNKNOWN') AS status  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id WHERE s.channel IN (${channel:sqlstring})  GROUP BY 2",
           "format": "table",
           "datasource": {
             "type": "mysql",
@@ -479,7 +493,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/total/"
+        },
+        "pieType": "donut",
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        }
+      }
     },
     {
       "id": 11,
@@ -619,6 +647,68 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "title": "Top 10 fresh receiver throughput",
+      "description": "Protocol bytes, not committed rows.",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT s.channel,ROUND(s.bytes_per_second,2) AS bytes_per_sec,ROUND(s.handler_operations_per_second,2) AS handler_ops_per_sec  FROM mc_intelligent_samples s JOIN (SELECT channel,MAX(id) id FROM mc_intelligent_samples WHERE observed_at >= UTC_TIMESTAMP(6)-INTERVAL 60 SECOND GROUP BY channel) l ON l.id=s.id WHERE s.channel IN (${channel:sqlstring})  AND s.bytes_per_second IS NOT NULL ORDER BY s.bytes_per_second DESC LIMIT 10"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unavailable"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
+      "title": "Verified local server resources",
+      "description": "Fresh identity-bound agent telemetry only; requires resource view migration.",
+      "type": "table",
+      "datasource": {
+        "type": "mysql",
+        "uid": "medicloud-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT channel,province,district,cpu_usage,ram_usage,disk_usage,observed_at FROM mc_grafana_resources WHERE channel IN (${channel:sqlstring}) ORDER BY channel"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
           "noValue": "Unavailable"
         },
         "overrides": []

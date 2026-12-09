@@ -30,4 +30,4 @@ write("/etc/grafana/provisioning/datasources/medicloud.yaml",{"apiVersion":1,"da
 write("/etc/grafana/provisioning/dashboards/medicloud.yaml",{"apiVersion":1,"providers":[{"name":"Medicloud","folder":"Medicloud","type":"file","disableDeletion":True,"updateIntervalSeconds":30,"options":{"path":folder}}]},0o644)
 subprocess.run(["systemctl","restart","grafana-server"],check=True)
 subprocess.run(["systemctl","is-active","grafana-server"],check=True)
-print("Provisioned 14 panels. Check datasource and dashboard from authenticated Grafana UI.")
+print("Provisioned 16 panels. Check datasource and dashboard from authenticated Grafana UI.")
